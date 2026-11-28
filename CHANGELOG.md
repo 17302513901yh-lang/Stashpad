@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A wrong `save` option is a usage error:** `save` and `decide` with an unknown `--kind` or `--source-type`, or a `--valid-from` / `--expires` that is not a real date, used to answer like a store problem (`Error:`, exit code 1, and `valid_to` instead of `--expires`). They are now checked before anything is read or saved, with the same message as `list` and `search`, the help pointer and exit code 2. Thanks to @haseemajaz! (#133, #135)
+
 - **A wrong filter date or a one-word synonym group is a usage error:** `list --since 2026-13-45`, `search --as-of 2026-02-30`, `list --until nope` and `synonym add only` used to answer like a store problem (`Error:`, exit code 1). They now print one line and the help pointer with exit code 2, like the other typing mistakes. Thanks to @ghozali25! (#121, #131)
 
 - **`stashpad unpin <typo>` says there is no such memory:** an id that is neither pinned nor a memory in the store now gets one line naming the current pins and exit code 1, instead of `Nothing changed` at exit 0. Unpinning an existing memory that is not pinned still says `Nothing changed`, and a pinned id whose file is gone can still be unpinned. Thanks to @17302513901yh-lang! (#128, #129)
