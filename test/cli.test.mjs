@@ -550,3 +550,65 @@ test("the remaining write commands print one JSON object with --json (#75)", asy
   assert.equal(await run(["import", file, "--dir", freshDir(), "--format", "jsonl"], impPlain.io), 0);
   assert.match(impPlain.out.join("\n"), /^Queued 1 memories for review from /);
 });
+
+// #127: the restore preview is the safe way to check a name first, so it must
+// not promise a restore that the real --yes run refuses.
+test("restore without --yes rejects names the real run refuses (#127)", async () => {
+  const dir = freshDir();
+  const h = () => harness();
+  const snapshotList = async () => {
+    const s = h();
+    assert.equal(await run(["snapshots", "--dir", dir, "--json"], s.io), 0);
+    return JSON.parse(s.out[0]);
+  };
+
+  assert.equal(await run(saveArgs(dir, "keeper"), h().io), 0);
+  const made = h();
+  assert.equal(await run(["snapshot", "--dir", dir, "--label", "Before", "--json"], made.io), 0);
+  const real = JSON.parse(made.out[0]).name;
+  const before = {
+    snapshots: await snapshotList(),
+    memory: readFileSync(join(dir, "keeper.md"), "utf8"),
+    audit: existsSync(join(dir, "audit.jsonl")) ? readFileSync(join(dir, "audit.jsonl"), "utf8") : null,
+  };
+
+  // A name that is not a snapshot at all, in both plain and --json, gets the
+  // exact same message and exit code as the real --yes run.
+  for (const bad of ["nosuch", "../../etc"]) {
+    const preview = h();
+    assert.equal(await run(["restore", bad, "--dir", dir], preview.io), 1, `${bad}: preview must exit 1`);
+    assert.match(preview.err.join("\n"), new RegExp(`"${bad.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}" is not a snapshot name\\. Run "stashpad snapshots" to see them\\.`));
+    assert.doesNotMatch(preview.out.join("\n"), /Would put snapshot/);
+    const realRun = h();
+    assert.equal(await run(["restore", bad, "--dir", dir, "--yes"], realRun.io), 1);
+    assert.equal(preview.err.join("\n"), realRun.err.join("\n"), `${bad}: preview and --yes must say the same thing`);
+
+    const json = h();
+    assert.equal(await run(["restore", bad, "--dir", dir, "--json"], json.io), 1, `${bad}: --json preview must exit 1`);
+    assert.equal(json.out.length, 0, `${bad}: no dry-run JSON for a wrong name`);
+    assert.match(json.err.join("\n"), new RegExp(`"${bad.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}" is not a snapshot name`));
+  }
+
+  // A well-formed name with no snapshot folder gets the other --yes message.
+  const missing = "2020-01-01T00-00-00-000Z-missing";
+  const noFolder = h();
+  assert.equal(await run(["restore", missing, "--dir", dir], noFolder.io), 1);
+  assert.match(noFolder.err.join("\n"), new RegExp(`no snapshot named "${missing}"\\. Run "stashpad snapshots" to see them\\.`));
+  const noFolderYes = h();
+  assert.equal(await run(["restore", missing, "--dir", dir, "--yes"], noFolderYes.io), 1);
+  assert.equal(noFolder.err.join("\n"), noFolderYes.err.join("\n"));
+
+  // A real snapshot still gets today's two-line preview and the dry-run JSON.
+  const good = h();
+  assert.equal(await run(["restore", real, "--dir", dir], good.io), 0);
+  assert.match(good.out.join("\n"), new RegExp(`^Would put snapshot ${real} back into `));
+  assert.match(good.out.join("\n"), /^Nothing changed\. Run again with --yes to do it\.$/m);
+  const goodJson = h();
+  assert.equal(await run(["restore", real, "--dir", dir, "--json"], goodJson.io), 0);
+  assert.deepEqual(JSON.parse(goodJson.out[0]), { status: "dry-run", name: real });
+
+  // Nothing in the store changed: no safety snapshot, no new audit line, memory intact.
+  assert.deepEqual(await snapshotList(), before.snapshots, "no new snapshot from a refused preview");
+  assert.equal(readFileSync(join(dir, "keeper.md"), "utf8"), before.memory);
+  assert.equal(existsSync(join(dir, "audit.jsonl")) ? readFileSync(join(dir, "audit.jsonl"), "utf8") : null, before.audit);
+});

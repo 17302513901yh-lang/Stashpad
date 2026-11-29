@@ -202,13 +202,20 @@ export function autoSnapshot(dir, now = new Date()) {
   return made;
 }
 
-// Puts a snapshot back. The current state is snapshotted first, so a restore can be undone.
-function restoreSnapshotUnlocked(dir, name, now = new Date()) {
+// Checks a snapshot name the same way for the preview and the real restore, so
+// the safe preview can never promise a restore that --yes would refuse.
+export function checkSnapshotName(dir, name) {
   if (!SNAPSHOT_NAME.test(name)) {
     throw new StoreError(`"${name}" is not a snapshot name. Run "stashpad snapshots" to see them.`);
   }
   const source = join(dir, SNAPSHOTS, name);
   if (!existsSync(source)) throw new StoreError(`no snapshot named "${name}". Run "stashpad snapshots" to see them.`);
+  return source;
+}
+
+// Puts a snapshot back. The current state is snapshotted first, so a restore can be undone.
+function restoreSnapshotUnlocked(dir, name, now = new Date()) {
+  const source = checkSnapshotName(dir, name);
   assertWritable(dir);
   keyFor(dir); // a missing or wrong passphrase stops here, before anything changes
   if (readJson(join(dir, MARKER)) === null && (existsSync(join(dir, MARKER)) || hasSealedFiles(dir) || existsSync(join(dir, MARKER_BACKUP)))) {
