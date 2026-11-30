@@ -413,6 +413,7 @@ function cmdReject(io, dir, id, values) {
 
 function cmdImport(io, dir, file, values) {
   const format = values.format ?? (file.endsWith(".jsonl") ? "jsonl" : "text");
+  if (!["jsonl", "text"].includes(format)) return usageError(io, "import --format must be jsonl or text");
   const content = readFileSync(file, "utf8");
   const { queued, skipped } = importMemories(dir, content, {
     format,
