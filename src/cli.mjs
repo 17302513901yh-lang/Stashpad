@@ -25,6 +25,7 @@ import { runDoctor } from "./doctor.mjs";
 import { contractOf } from "./contract.mjs";
 import { VERSION, STORE_FORMAT } from "./version.mjs";
 import {
+  checkSnapshotName,
   createSnapshot,
   isInsideInstall,
   listSnapshots,
@@ -769,6 +770,9 @@ function cmdSnapshots(io, dir, values) {
 }
 
 function cmdRestore(io, dir, name, values) {
+  // Validate before the preview too: a wrong name must not be promised a
+  // restore that the real --yes run would refuse (#127).
+  checkSnapshotName(dir, name);
   if (values.yes !== true) {
     if (values.json) io.stdout(JSON.stringify(defuseValues({ status: "dry-run", name })));
     else {
