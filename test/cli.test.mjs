@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run } from "../src/cli.mjs";
+import { logShown } from "../src/shown.mjs";
 import { todayIso } from "../src/store.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -379,6 +380,35 @@ test("shown --since refuses a day that does not exist (#60)", async () => {
   }
   assert.equal(await run(["shown", "--since", "2026-02-28", "--dir", dir], harness().io), 0);
   assert.equal(await run(["shown", "--today", "--dir", dir], harness().io), 0);
+});
+
+test("shown refuses --today together with --since (#140)", async () => {
+  const dir = freshDir();
+  for (const args of [
+    ["shown", "--since", "2026-11-01", "--today", "--dir", dir],
+    ["shown", "--today", "--since", "2026-11-01", "--dir", dir],
+  ]) {
+    const { io, out, err } = harness();
+    assert.equal(await run(args, io), 2, args.join(" "));
+    assert.equal(err.join("\n"), 'shown takes --today or --since, not both.\nRun "stashpad --help" for all commands.');
+    assert.equal(out.join("\n"), "", "the log is not read after the usage error");
+    assert.doesNotMatch(err.join("\n"), /^Error:/m);
+  }
+});
+
+test("shown --today still combines with --session (#140)", async () => {
+  const dir = freshDir();
+  // logShown stamps entries in UTC while --today uses the local day: use an
+  // explicit timestamp whose UTC date is today so the test cannot flake at midnight.
+  const now = new Date(`${todayIso()}T12:00:00Z`);
+  logShown(dir, { event: "prompt", ids: ["today-in-session"], chars: 10, session: "abcdef123456", now });
+  logShown(dir, { event: "prompt", ids: ["today-other-session"], chars: 10, session: "other", now });
+  logShown(dir, { event: "prompt", ids: ["older-in-session"], chars: 10, session: "abcdef123456", now: new Date("2020-01-01T12:00:00Z") });
+
+  const { io, out } = harness();
+  assert.equal(await run(["shown", "--today", "--session", "abcdef123456", "--json", "--dir", dir], io), 0);
+  const entries = JSON.parse(out.join("\n")).entries;
+  assert.deepEqual(entries.map((e) => e.ids), [["today-in-session"]], "only today's entries in that session");
 });
 
 test("a wrong filter date or a one-word synonym group is a usage error, not a store error (#121)", async () => {
