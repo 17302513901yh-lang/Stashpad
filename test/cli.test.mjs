@@ -551,6 +551,31 @@ test("the remaining write commands print one JSON object with --json (#75)", asy
   assert.match(impPlain.out.join("\n"), /^Queued 1 memories for review from /);
 });
 
+// #132: export already rejected an unknown --format as a usage error, but
+// import read the file first, so a bogus format on a missing file reported
+// the file instead of the format (and a present file failed as a store
+// error, exit 1, not a usage error, exit 2).
+test("import with an unknown --format is a usage error before the file is read (#132)", async () => {
+  const dir = freshDir();
+  const missing = join(dir, "no-such-file.jsonl");
+  const bogus = harness();
+  assert.equal(await run(["import", missing, "--dir", dir, "--format", "bogus"], bogus.io), 2);
+  assert.match(bogus.err.join("\n"), /import --format must be jsonl or text/);
+
+  // The two real formats still queue.
+  const jsonl = join(dir, "in.jsonl");
+  writeFileSync(jsonl, '{"id":"imp-fmt","kind":"fact","text":"A jsonl import."}');
+  const asJsonl = harness();
+  assert.equal(await run(["import", jsonl, "--dir", freshDir(), "--format", "jsonl"], asJsonl.io), 0);
+  assert.match(asJsonl.out.join("\n"), /^Queued 1 memories for review from /);
+
+  const text = join(dir, "in.txt");
+  writeFileSync(text, "A plain text import.");
+  const asText = harness();
+  assert.equal(await run(["import", text, "--dir", freshDir(), "--format", "text"], asText.io), 0);
+  assert.match(asText.out.join("\n"), /^Queued 1 memories for review from /);
+});
+
 // #127: the restore preview is the safe way to check a name first, so it must
 // not promise a restore that the real --yes run refuses.
 test("restore without --yes rejects names the real run refuses (#127)", async () => {
