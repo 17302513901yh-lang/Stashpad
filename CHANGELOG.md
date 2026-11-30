@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **`stashpad shown --today --since <day>` is a usage error:** `shown` used to keep `--today` and quietly drop the `--since` day, in either order, so the command gave fewer rows without saying why. Giving both now prints one line and the help pointer with exit code 2, before the log is read; `--today`, `--since` and `--session` on their own, and a day filter with `--session`, work as before. Thanks to @abhicodes-007! (#140, #143)
+
+- **An unknown `import --format` is a usage error:** `import notes.txt --format bogus` used to read the file first and then fail like a store problem (`Error:`, exit code 1), and with a missing file it complained about the file instead of the format. The format is now checked before the file is read, with one line, the help pointer and exit code 2, like `export --format`; `jsonl`, `text` and the default from the file name work as before. Thanks to @ghozali25! (#132, #142)
+
 - **`stashpad restore <name>` checks the name before it previews:** without `--yes`, `restore` used to promise a restore for any name, even `nosuch` or `../../etc`, that the real run with `--yes` then refused. The preview now checks the name the same way first and answers a wrong one with the same message and exit code 1; a real snapshot keeps its two-line preview and `--json` dry-run, and a refused preview changes nothing. Thanks to @17302513901yh-lang! (#127, #137)
 
 - **A wrong `save` option is a usage error:** `save` and `decide` with an unknown `--kind` or `--source-type`, or a `--valid-from` / `--expires` that is not a real date, used to answer like a store problem (`Error:`, exit code 1, and `valid_to` instead of `--expires`). They are now checked before anything is read or saved, with the same message as `list` and `search`, the help pointer and exit code 2. Thanks to @haseemajaz! (#133, #135)
