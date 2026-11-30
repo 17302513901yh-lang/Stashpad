@@ -926,6 +926,7 @@ function cmdShown(io, dir, values) {
     return 0;
   }
   if (values.since !== undefined && !isValidDay(values.since)) return usageError(io, `--since must be a date like 2026-10-01, not "${values.since}".`);
+  if (values.today && values.since !== undefined) return usageError(io, "shown takes --today or --since, not both.");
   const limit = values.limit === undefined ? 20 : Number(values.limit);
   if ((values.limit !== undefined && !isDigitsOnly(values.limit)) || !Number.isInteger(limit) || limit < 1 || limit > 1000) return usageError(io, "--limit must be a whole number from 1 to 1000");
   const since = values.today ? todayIso() : values.since ?? null;
