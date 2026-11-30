@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`stashpad restore <name>` checks the name before it previews:** without `--yes`, `restore` used to promise a restore for any name, even `nosuch` or `../../etc`, that the real run with `--yes` then refused. The preview now checks the name the same way first and answers a wrong one with the same message and exit code 1; a real snapshot keeps its two-line preview and `--json` dry-run, and a refused preview changes nothing. Thanks to @17302513901yh-lang! (#127, #137)
+
 - **A wrong `save` option is a usage error:** `save` and `decide` with an unknown `--kind` or `--source-type`, or a `--valid-from` / `--expires` that is not a real date, used to answer like a store problem (`Error:`, exit code 1, and `valid_to` instead of `--expires`). They are now checked before anything is read or saved, with the same message as `list` and `search`, the help pointer and exit code 2. Thanks to @haseemajaz! (#133, #135)
 
 - **A wrong filter date or a one-word synonym group is a usage error:** `list --since 2026-13-45`, `search --as-of 2026-02-30`, `list --until nope` and `synonym add only` used to answer like a store problem (`Error:`, exit code 1). They now print one line and the help pointer with exit code 2, like the other typing mistakes. Thanks to @ghozali25! (#121, #131)
