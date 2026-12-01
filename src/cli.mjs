@@ -860,6 +860,7 @@ async function cmdHandoff(io, dir, [action, id], values) {
 // --last: the memories the prompt hook gave last. With one, the feedback goes to it; with several,
 // they are listed and the person picks one (no guessing which one was meant).
 function cmdFeedbackLast(io, dir, values) {
+  if (values.signal !== undefined && !SIGNALS.includes(values.signal)) return usageError(io, `signal must be one of ${SIGNALS.join(", ")}.`);
   const last = lastGiven(dir);
   if (last === null) {
     io.stdout("The prompt hook has not given any memory yet (or its session files are gone after 7 days).");
