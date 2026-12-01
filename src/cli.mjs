@@ -506,12 +506,15 @@ function cmdAudit(io, dir, id, values) {
     return usageError(io, "audit --limit must be a whole number from 1 to 10000");
   }
   const entries = readAudit(dir, limit, id);
+  // A typo must not look like an empty store. readMemory gives the same
+  // "no memory named" error that get and history use, including for bad ids.
+  if (entries.length === 0 && id) readMemory(dir, id);
   if (values.json) {
     io.stdout(JSON.stringify(entries));
     return 0;
   }
   if (entries.length === 0) {
-    io.stdout("No changes recorded yet.");
+    io.stdout(id ? `No changes recorded for "${id}".` : "No changes recorded yet.");
     return 0;
   }
   for (const entry of entries) {

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "../src/cli.mjs";
@@ -41,6 +41,15 @@ const agentNote = (dir, id = "agent-note", extra = {}) =>
     sourceRef: "agent inference from the repo",
     ...extra,
   }, "2026-10-10");
+
+const putAuditMemory = (dir, id) =>
+  saveMemory(dir, {
+    id,
+    kind: "fact",
+    text: `Memory ${id}.`,
+    sourceType: "user",
+    sourceRef: "test",
+  });
 
 test("a user memory goes straight into the store", () => {
   const dir = fresh();
@@ -234,8 +243,33 @@ test("CLI: audit filters related memory events before applying the limit", async
   assert.equal(keptRows[1].target, "kept-choice");
 
   const noEntries = harness();
-  assert.equal(await run(["audit", "not-in-the-log", "--json", "--dir", dir], noEntries.io), 0);
-  assert.deepEqual(JSON.parse(noEntries.out[0]), []);
+  assert.equal(await run(["audit", "not-in-the-log", "--json", "--dir", dir], noEntries.io), 1);
+  assert.match(noEntries.err.join("\n"), /no memory named "not-in-the-log"/);
+});
+
+test("CLI: audit reports a typo as a missing memory, not an empty log", async () => {
+  const dir = fresh();
+  putAuditMemory(dir, "pg-choice");
+
+  const typo = harness();
+  assert.equal(await run(["audit", "pg-choise", "--dir", dir], typo.io), 1);
+  assert.equal(typo.out.join("\n"), "");
+  assert.match(typo.err.join("\n"), /no memory named "pg-choise"/);
+  assert.match(typo.err.join("\n"), /stashpad list --all/);
+
+  const typoJson = harness();
+  assert.equal(await run(["audit", "pg-choise", "--json", "--dir", dir], typoJson.io), 1);
+  assert.match(typoJson.err.join("\n"), /no memory named "pg-choise"/);
+});
+
+test("CLI: audit on a memory with no entries names the memory", async () => {
+  const dir = fresh();
+  putAuditMemory(dir, "hand-written");
+  rmSync(join(dir, "audit.jsonl"));
+
+  const result = harness();
+  assert.equal(await run(["audit", "hand-written", "--dir", dir], result.io), 0);
+  assert.equal(result.out.join("\n"), 'No changes recorded for "hand-written".');
 });
 
 test("CLI: audit rejects invalid limits and extra ids", async () => {
