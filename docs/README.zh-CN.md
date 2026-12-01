@@ -1,0 +1,45 @@
+Follows README version 0.4
+
+# Stashpad
+
+**好工作，值得记住。**
+
+**给任何 AI 编码代理用的本地记忆：一个 MCP 服务器和一套 CLI，把带出处的纯 Markdown 笔记、待审阅队列和搜索留在本地。**
+
+可配合 Claude Code、Codex、OpenCode、Cursor、VS Code、Gemini CLI，以及任何其他 MCP 客户端使用；也可以完全不用 MCP（直接用命令和 `AGENTS.md` 里的片段）。不需要模型、不联网、没有依赖：Node 20 或更新版本即可。
+
+## 快速上手
+
+```bash
+npm install -g stashpad
+stashpad setup                  # prints the MCP settings for your agent app (generic, claude-code, vscode, codex, opencode)
+stashpad doctor --client        # starts the server the way your agent app does and checks it answers
+```
+
+预期输出：`client start: the server answered with 8 tools in ... ms`（客户端启动：服务器在 ... 毫秒内应答，共有 8 个工具）和 `Nothing is broken.`（一切正常，没有发现问题）。
+
+Claude Code 用户也可以改为安装插件，它还会加上下面这些 hooks：`/plugin marketplace add laaielichter/stashpad`，然后 `/plugin install stashpad@stashpad`（或从 [ReversePort 市场](../README.md#sister-tools) 安装 `stashpad@reverseport`）。
+
+## 为什么选 Stashpad？
+
+- **压缩上下文之后，代理不再健忘。** 置顶的规则和最新的交接记录会在每次会话开始、以及 `/compact` 之后立刻回来。
+- **你定下的规则始终摆在代理眼前。** `stashpad pin` 让少数几条关键规则出现在每份 brief 里；每次提问只拿到明确匹配的记忆，且一个会话里只给一次。
+- **记忆知道代码什么时候变了。** 把记忆锚定到它的文件上，recall 就会提示 "changed since saved"（保存之后有过改动），跟着改名的文件走，并跳过对应文件已被删除的记忆。决策会记下为什么这么定、以及否决了什么（`stashpad decide`）。
+- **不会有什么东西偷偷进了记忆。** 代理、工具和网页写来的笔记要等人确认；近似重复、密钥和隐藏文本会被拒绝。
+- **你能读、能改、也能一直留着。** 记忆就是带出处和日期的 Markdown 文件，放在你的项目里，愿意的话一起进 git。旧事实会被结束掉，永远不被覆盖。
+- **代理到底拿到了什么，你看得见。** `stashpad shown` 列出被放到代理面前的记忆和字符数，状态行还让待审阅队列始终可见。
+- **它一直能用。** 每个项目一个 store（worktree 共用），并行写入有锁，改动前先做快照，`doctor` 会指出该修什么。
+
+## 会话的开始与结束
+
+```bash
+stashpad brief                  # short summary: pinned rules, newest memories, open handoff
+stashpad recall "add a postgres migration"    # the few memories that clearly match a request (project first, then global)
+stashpad decide "We use Postgres" --why "several workers write at once" --rejected SQLite   # a decision with its reason
+stashpad handoff leave --text "Half done: auth. Next: tests."   # a note the next session reads once
+stashpad sync-agents AGENTS.md  # put the brief in a file agents already read (no MCP needed)
+```
+
+每次会话开始、以及 `/compact` 之后，置顶规则和最新的交接记录会自动回到 brief 里；会话结束前用 `stashpad handoff leave --text "..."` 留一句话，下一次会话读一次就能接着做。装了 Claude Code 插件时这些都由 hooks 自动完成，参见 [docs/HOOKS.md](HOOKS.md)；代理请读 [AGENT-GUIDE.md](../AGENT-GUIDE.md)。
+
+其余内容请看 [英文 README](../README.md)。
