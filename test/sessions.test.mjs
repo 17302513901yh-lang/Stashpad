@@ -115,7 +115,7 @@ test("feedback --last --signal bogus is a usage error whatever the prompt hook g
   assert.equal(readFeedback(dir).length, 0);
 });
 
-  test("session files are sealed with an encrypted store, and a missing passphrase does not break recall", async () => {
+test("session files are sealed with an encrypted store, and a missing passphrase does not break recall", async () => {
   const { encryptStore } = await import("../src/encrypt.mjs");
   const dir = fresh();
   put(dir, "db", "The project database is Postgres 16 running in Docker.");
