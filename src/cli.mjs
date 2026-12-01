@@ -920,6 +920,9 @@ function cmdAnchors(io, dir, command, [id, ...paths], values) {
 }
 
 function cmdShown(io, dir, values) {
+  if (values.clear && (values.today || values.since !== undefined || values.session !== undefined)) {
+    return usageError(io, "shown --clear empties the whole log; it takes no --today, --since or --session.");
+  }
   if (values.clear) {
     const removed = clearShown(dir);
     io.stdout(removed ? "Cleared the log of what was shown." : "Nothing to clear.");

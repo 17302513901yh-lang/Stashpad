@@ -68,6 +68,30 @@ test("shown refuses a non-digit --limit even when the log is empty", async () =>
   assert.equal(await run(["shown", "--limit", "5", "--dir", dir], io), 0);
 });
 
+test("shown --clear refuses filters before touching the log", async () => {
+  const dir = fresh();
+  put(dir, "db", "The project database is Postgres 16 running in Docker.");
+  runHook(dir, "prompt", { session_id: "abcdef123456", prompt: "postgres database" });
+  const log = join(sessionsDir(dir), "shown.jsonl");
+  const before = readFileSync(log, "utf8");
+  for (const filter of [
+    ["--today"],
+    ["--since", "2030-01-01"],
+    ["--since", "2026-13-45"],
+    ["--session", "abcdef123456"],
+  ]) {
+    const err = [];
+    const io = { stdout: () => {}, stderr: (s) => err.push(s), env: {}, cwd: tmpdir(), readStdin: async () => "" };
+    assert.equal(await run(["shown", "--clear", ...filter, "--dir", dir], io), 2, `filter ${filter.join(" ")}`);
+    assert.match(err.join("\n"), /shown --clear empties the whole log; it takes no --today, --since or --session\./);
+    assert.match(err.join("\n"), /Run "stashpad --help" for all commands\./);
+    assert.equal(readFileSync(log, "utf8"), before, `filter ${filter.join(" ")} must not clear the log`);
+  }
+  const io = { stdout: () => {}, stderr: () => {}, env: {}, cwd: tmpdir(), readStdin: async () => "" };
+  assert.equal(await run(["shown", "--clear", "--dir", dir], io), 0);
+  assert.equal(existsSync(log), false, "--clear alone still removes the log");
+});
+
 test("lint names agent memories nothing showed for 90 days, once the log has run that long", () => {
   const dir = fresh();
   for (const [id, text] of [
