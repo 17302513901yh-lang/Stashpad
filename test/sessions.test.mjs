@@ -89,7 +89,33 @@ test("feedback --last uses the memory the prompt hook gave last, and asks when i
   assert.equal(await run(["feedback", "port", "--last", "--signal", "helpful", "--dir", dir], h.io), 2);
 });
 
-test("session files are sealed with an encrypted store, and a missing passphrase does not break recall", async () => {
+test("feedback --last --signal bogus is a usage error whatever the prompt hook gave last", async () => {
+  const dir = fresh();
+  put(dir, "db", "The project database is Postgres 16 running in Docker.");
+  put(dir, "db-backup", "The Postgres database is backed up nightly to the NAS.");
+  let h = harness();
+  assert.equal(await run(["feedback", "--last", "--signal", "bogus", "--dir", dir], h.io), 2, "nothing given: the typo is still a usage error");
+  assert.match(h.err.join("\n"), /signal must be one of helpful, stale, wrong\./);
+  assert.match(h.err.join("\n"), /Run "stashpad --help" for all commands\./);
+  assert.equal(readFeedback(dir).length, 0);
+
+  runHook(dir, "prompt", { session_id: "s1", prompt: "postgres database backup docker" });
+  assert.equal(lastGiven(dir).ids.length, 2);
+  h = harness();
+  assert.equal(await run(["feedback", "--last", "--signal", "bogus", "--dir", dir], h.io), 2, "several given: the typo is still a usage error");
+  assert.match(h.err.join("\n"), /signal must be one of helpful, stale, wrong\./);
+  assert.equal(readFeedback(dir).length, 0);
+
+  put(dir, "port", "The dev server listens on port 8787 locally.");
+  runHook(dir, "prompt", { session_id: "s2", prompt: "which port does the dev server use" });
+  assert.deepEqual(lastGiven(dir).ids, ["port"]);
+  h = harness();
+  assert.equal(await run(["feedback", "--last", "--signal", "bogus", "--dir", dir], h.io), 2, "one given: the typo is still a usage error");
+  assert.match(h.err.join("\n"), /signal must be one of helpful, stale, wrong\./);
+  assert.equal(readFeedback(dir).length, 0);
+});
+
+  test("session files are sealed with an encrypted store, and a missing passphrase does not break recall", async () => {
   const { encryptStore } = await import("../src/encrypt.mjs");
   const dir = fresh();
   put(dir, "db", "The project database is Postgres 16 running in Docker.");
