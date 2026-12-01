@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **`stashpad shown --clear` refuses a filter:** `shown --clear --since <day>` (and `--today` or `--session <id>`) used to ignore the filter and empty the whole log, even for a day that matched nothing or was not a real date. A filter with `--clear` now prints one line and the help pointer with exit code 2 and removes nothing; `shown --clear` on its own works as before. Thanks to @DesolateYH! (#144, #147)
+
+- **`stashpad audit <typo>` says there is no such memory:** an id with nothing in the audit log and no memory file used to get `No changes recorded yet.` at exit 0, as if the whole store had no history. It now gets the same `no memory named` (or invalid id) message as `get` and `history` with exit code 1, also with `--json`; a memory that exists but has nothing recorded prints `No changes recorded for "<id>".`, and an id with recorded changes prints them as before, also when its file is gone. Thanks to @abhicodes-007! (#145, #148)
+
+- **`stashpad feedback --last --signal bogus` is always a usage error:** the signal was only checked after the last prompt-hook memory was looked up, so the typo exited 1 unless the hook had given exactly one memory. It is now checked first, with the same message as `feedback <id>` and exit code 2; `feedback --last` with no signal or a valid one works as before. Thanks to @ghozali25! (#139, #149)
+
+- **The README quick start in Simplified Chinese** (`docs/README.zh-CN.md`): the description, Quickstart, Why Stashpad? and the start and end of a session, following README version 0.4, with a link from the English README. A new test checks every translated page's version line, that the English README links to it and that its links resolve. Thanks to @17302513901yh-lang! (#78, #138)
+
 - **`stashpad shown --today --since <day>` is a usage error:** `shown` used to keep `--today` and quietly drop the `--since` day, in either order, so the command gave fewer rows without saying why. Giving both now prints one line and the help pointer with exit code 2, before the log is read; `--today`, `--since` and `--session` on their own, and a day filter with `--session`, work as before. Thanks to @abhicodes-007! (#140, #143)
 
 - **An unknown `import --format` is a usage error:** `import notes.txt --format bogus` used to read the file first and then fail like a store problem (`Error:`, exit code 1), and with a missing file it complained about the file instead of the format. The format is now checked before the file is read, with one line, the help pointer and exit code 2, like `export --format`; `jsonl`, `text` and the default from the file name work as before. Thanks to @ghozali25! (#132, #142)
