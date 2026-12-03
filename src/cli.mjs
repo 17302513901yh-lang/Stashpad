@@ -239,6 +239,84 @@ export const COMMANDS = [
   "reject", "export", "ui", "audit", "history", "list",
 ];
 
+// One entry of help per command: the exact lines for it in USAGE above.
+// `stashpad help <command>` and `<command> --help` print only these lines,
+// so a question about one command no longer prints all 83 lines (#77).
+// A test checks that every switch case has an entry here and that every line
+// below appears verbatim in USAGE, so the two cannot drift apart.
+export const COMMAND_HELP = {
+  search: [
+    "  stashpad search <words...> [--limit N] [--all] [filters] [--explain] [--json]",
+    "      filters: --kind decision,preference  --source-type user,agent  --as-of YYYY-MM-DD (what was valid that day)",
+    "               --since YYYY-MM-DD  --until YYYY-MM-DD (on valid_from)",
+  ],
+  decide: [
+    "  stashpad decide \"<choice>\" --why \"<reason>\" [--rejected \"A, B\"] [--by <who>] [--id <id>] [--source-ref \"<where>\"] [--supersedes <old-id>] [--files a,b]",
+    "                                       record a decision with its reason and the options that lost",
+  ],
+  save: [
+    "  stashpad save <id> --kind <fact|preference|decision|task> --source-type <user|agent|tool|web> --source-ref \"<where it came from>\" --text \"<the memory>\" [--valid-from YYYY-MM-DD] [--expires YYYY-MM-DD] [--supersedes <old-id>] [--files a,b]",
+  ],
+  get: ["  stashpad get <id> [--json]"],
+  entities: ["  stashpad entities [--limit N] [--json]  names, tools and files the memories talk about, most mentioned first"],
+  about: ["  stashpad about <name...> [--json]       the memories about one of them, and what is mentioned with it"],
+  shown: ["  stashpad shown [--today|--since YYYY-MM-DD|--session <id>] [--json] [--clear]   what Stashpad put in front of agents: ids and sizes, never text"],
+  misses: ["  stashpad misses [--json]             words that searches looked for but did not find, with close words from your memories"],
+  synonym: ["  stashpad synonym add <word> <word...>   add a synonym group to this store (synonyms.json)"],
+  duplicates: ["  stashpad duplicates [--json]         pairs of current memories that say almost the same"],
+  merge: ["  stashpad merge <keep-id> <other-id...>   keep one, end the others (a person only; nothing is deleted)"],
+  pin: ["  stashpad pin <id> | unpin <id> | pins   pin the few rules every session must see (a person only; at most 12)"],
+  unpin: ["  stashpad pin <id> | unpin <id> | pins   pin the few rules every session must see (a person only; at most 12)"],
+  pins: ["  stashpad pin <id> | unpin <id> | pins   pin the few rules every session must see (a person only; at most 12)"],
+  recall: ["  stashpad recall <words...> [--json]     the memories that clearly match a request (what the prompt hook adds)"],
+  hook: ["  stashpad hook <session-start|prompt|pre-compact|session-end>   for agent hooks: reads the event JSON on stdin, never fails"],
+  hooks: ["  stashpad hooks [off|on] [--json]        pause or resume the hooks for this project (kept outside the repository)"],
+  "status-line": ["  stashpad status-line                    one line for an agent app's status bar: memories, waiting reviews, open handoff"],
+  confirm: ["  stashpad confirm <id>                   say a memory is still true (updates last_confirmed_at, re-anchors its files)"],
+  anchor: ["  stashpad anchor <id> <path...>          link a memory to files or folders; recall says when they change (a person only)"],
+  unanchor: ["  stashpad unanchor <id> [<path...>]      remove anchors (all of them without paths)"],
+  anchors: ["  stashpad anchors [--changed] [--json]   anchored memories and whether their files changed, moved or are gone"],
+  forget: ["  stashpad forget <id> --reason \"<why>\"   ask for a memory to end (a person accepts it)"],
+  eval: ["  stashpad eval [--json]       run the fixed checks and baselines in a temporary store"],
+  import: ["  stashpad import <file> [--format jsonl|text] [--source-ref \"<source>\"]   queue memories from an export"],
+  setup: [
+    "  stashpad setup [generic|claude-code|vscode|codex|opencode|agents-md|gemini|cline]   print the settings that connect an agent to Stashpad",
+    "  stashpad setup claude-code --status-line   print the Claude Code status line setting",
+  ],
+  where: ["  stashpad where [--json]              which store this folder uses, and why"],
+  doctor: ["  stashpad doctor [--client] [--json]  check that Stashpad and the store are healthy, with a fix for each problem"],
+  brief: ["  stashpad brief [--max-chars N] [--json]   short plain-text summary for the start of a session (any agent can read it)"],
+  handover: ["  stashpad handover --text \"<what the next session needs>\" [--source-type user|agent]   leave a note for the next session"],
+  handoff: [
+    "  stashpad handoff leave --text \"<where I stopped, what is next>\" [--from <agent>] [--branch <name>] [--auto] [--expires-days N]",
+    "  stashpad handoff list [--all] [--json]   open handoffs (listing never takes one)",
+    "  stashpad handoff claim [<id>] [--by <agent>] [--json]   take one handoff, exactly once (a person's notes first)",
+    "  stashpad handoff cancel <id> [--reason \"<why>\"]",
+  ],
+  feedback: [
+    "  stashpad feedback <id> --signal helpful|stale|wrong [--note \"<why>\"]   wrong also asks for the memory to end",
+    "  stashpad feedback --last [--signal helpful|stale|wrong]   the memory the prompt hook gave last (lists them when it gave several)",
+  ],
+  lint: ["  stashpad lint [--json]               memories worth a look: marked stale/wrong, unconfirmed, expiring, broken links"],
+  "sync-agents": ["  stashpad sync-agents [<file>]        put the brief into AGENTS.md (or another file) between markers; other text is kept"],
+  encrypt: ["  stashpad encrypt                     optional: seal the whole store (needs STASHPAD_PASSPHRASE or STASHPAD_KEY_FILE)"],
+  decrypt: ["  stashpad decrypt [--yes]             turn an encrypted store back into plain files"],
+  snapshot: ["  stashpad snapshot [--label <name>]   copy the store to <store>/.snapshots/ (an automatic one is taken daily before edits)"],
+  snapshots: ["  stashpad snapshots [--json]          list snapshots"],
+  restore: ["  stashpad restore <snapshot> [--yes]  put a snapshot back (without --yes it only shows what would happen)"],
+  migrate: ["  stashpad migrate [--dry-run]         bring the store to the current format (snapshot first)"],
+  contract: ["  stashpad contract [--json]           show the agent tool contract and its hash"],
+  mcp: ["  stashpad mcp                 serve the eight agent tools over stdio (for MCP clients)"],
+  review: ["  stashpad review [--json]"],
+  accept: ["  stashpad accept <id>"],
+  reject: ["  stashpad reject <id> [--reason \"<why>\"]"],
+  export: ["  stashpad export [--format jsonl|markdown] [--all] [--out <file>]   export memories (current only; --all adds ended ones)"],
+  ui: ["  stashpad ui [--port N] [--open]   review waiting memories in a page on this computer (Ctrl+C stops it)"],
+  audit: ["  stashpad audit [<id>] [--limit N] [--json]"],
+  history: ["  stashpad history <id> [--json]"],
+  list: ["  stashpad list [--all] [filters] [--json]"],
+};
+
 // Levenshtein distance, no dependencies. A word this short is only a typo of
 // another short word; a substitution far apart is not a suggestion at all.
 function editDistance(a, b) {
@@ -254,6 +332,25 @@ function editDistance(a, b) {
     }
   }
   return row[b.length];
+}
+
+// Print the help for one command (exit 0). "help" itself has no line of its
+// own in USAGE, so asking for its help prints the full help. An unknown name
+// is a usage error, exit 2, with the same near-miss hint an unknown command
+// gets (#77).
+function printCommandHelp(io, name) {
+  if (name === "help") {
+    io.stdout(USAGE);
+    return 0;
+  }
+  const entry = COMMAND_HELP[name];
+  if (entry === undefined) {
+    const close = closestCommand(name);
+    const hint = close ? ` Did you mean "${close}"?` : "";
+    return usageError(io, `Unknown command "${name}".${hint}`);
+  }
+  io.stdout(entry.join("\n"));
+  return 0;
 }
 
 // Name the closest command for a near miss (one or two letters off), but say
@@ -1012,8 +1109,12 @@ export async function run(argv, io = defaultIo()) {
     return 0;
   }
   if (values.help) {
-    io.stdout(USAGE);
-    return 0;
+    if (positionals.length === 0) {
+      io.stdout(USAGE);
+      return 0;
+    }
+    // `<command> --help` prints only that command's entry (#77).
+    return printCommandHelp(io, positionals[0]);
   }
   if (positionals.length === 0) {
     io.stderr(`No command given.\n\n${USAGE}`);
@@ -1021,6 +1122,18 @@ export async function run(argv, io = defaultIo()) {
   }
 
   const [command, id] = positionals;
+  // `stashpad help` is not a store command: it needs no store, so it is
+  // handled here, before the store is located (#77).
+  if (command === "help") {
+    if (positionals.length === 1) {
+      io.stdout(USAGE);
+      return 0;
+    }
+    if (positionals.length > 2) {
+      return usageError(io, "help takes one command, for example: stashpad help search");
+    }
+    return printCommandHelp(io, positionals[1]);
+  }
   if (ONE_ID_COMMANDS.has(command) && positionals.length > 2) {
     const ids = positionals.slice(1);
     return usageError(io, `${command} takes one id, but got ${ids.length}: ${ids.join(", ")}. Run it once for each id.`);
