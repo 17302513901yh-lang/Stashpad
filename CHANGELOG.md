@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Help for one command:** `stashpad help <command>` and `<command> --help` now print only that command's lines instead of the whole 83-line help, `stashpad help` on its own prints the full help instead of "Unknown command", and `help <typo>` is a usage error (exit 2) with a "Did you mean" hint. A test keeps the per-command help in step with the full help. Thanks to @ghozali25! (#77, #151)
+
 - **`stashpad shown --clear` refuses a filter:** `shown --clear --since <day>` (and `--today` or `--session <id>`) used to ignore the filter and empty the whole log, even for a day that matched nothing or was not a real date. A filter with `--clear` now prints one line and the help pointer with exit code 2 and removes nothing; `shown --clear` on its own works as before. Thanks to @DesolateYH! (#144, #147)
 
 - **`stashpad audit <typo>` says there is no such memory:** an id with nothing in the audit log and no memory file used to get `No changes recorded yet.` at exit 0, as if the whole store had no history. It now gets the same `no memory named` (or invalid id) message as `get` and `history` with exit code 1, also with `--json`; a memory that exists but has nothing recorded prints `No changes recorded for "<id>".`, and an id with recorded changes prints them as before, also when its file is gone. Thanks to @abhicodes-007! (#145, #148)
