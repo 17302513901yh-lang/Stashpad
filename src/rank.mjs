@@ -65,15 +65,24 @@ export function rankedSearch(dir, query, options = {}) {
     }
     scored.sort((a, b) => b.score - a.score || a.hit.id.localeCompare(b.hit.id));
   }
-  // A pinned memory the words put on this page stays on it, whatever the prior did to the others.
-  const end = offset + limit;
-  let page = scored.slice(offset, end);
-  const byWords = new Set(ranked.slice(offset, end).map((hit) => hit.id));
-  for (const lost of scored.slice(end).filter((row) => row.use.pinned && byWords.has(row.hit.id))) {
-    const swap = page.findLastIndex((row) => !row.use.pinned);
-    if (swap !== -1) page[swap] = lost;
+  // A pinned memory never ends up further down than the words alone put it, whatever the prior did
+  // to the others. This is done on the whole order before a page is cut from it, so the pages are
+  // consecutive slices of one list: paging with next_cursor gives every match exactly once.
+  const wordPlace = new Map(ranked.map((hit, i) => [hit.id, i]));
+  const order = [...scored];
+  const lifted = scored
+    .filter((row) => row.use.pinned)
+    .map((row) => ({ row, at: wordPlace.get(row.hit.id) }))
+    .sort((a, b) => a.at - b.at);
+  for (const { row, at } of lifted) {
+    const now = order.indexOf(row);
+    if (now > at) {
+      order.splice(now, 1);
+      order.splice(at, 0, row);
+    }
   }
-  page = page.sort((a, b) => b.score - a.score || a.hit.id.localeCompare(b.hit.id));
+  const end = offset + limit;
+  const page = order.slice(offset, end).sort((a, b) => b.score - a.score || a.hit.id.localeCompare(b.hit.id));
 
   const rows = page.map(({ hit, use, score, check }) => {
     const entry = byId.get(hit.id);

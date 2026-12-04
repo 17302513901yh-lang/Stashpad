@@ -15,6 +15,17 @@ import { readData } from "./vault.mjs";
 
 const isFile = (path) => existsSync(path) && lstatSync(path).isFile();
 
+// The opened content of one file, or a marker when it cannot be opened (damaged, or sealed for another
+// place). One damaged file must not stop the preview: putting a snapshot back is how it gets repaired.
+function readOrMark(dir, path) {
+  try {
+    return readData(dir, path);
+  } catch (error) {
+    if (!(error instanceof StoreError)) throw error;
+    return `<unreadable: ${error.message}>`;
+  }
+}
+
 function filesIn(folder, keep) {
   if (!existsSync(folder)) return [];
   return readdirSync(folder).filter((name) => keep(name) && isFile(join(folder, name))).sort();
@@ -28,7 +39,7 @@ function filesIn(folder, keep) {
 function readMemories(dir, folder) {
   const memories = new Map();
   for (const name of filesIn(folder, (n) => n.endsWith(".md"))) {
-    const text = readData(dir, join(folder, name));
+    const text = readOrMark(dir, join(folder, name));
     const id = name.slice(0, -3);
     const { errors } = validateMemory(text, id);
     const { meta, body } = parseMemory(text);
@@ -49,7 +60,7 @@ function otherMeta(meta) {
 
 // name -> opened content for every regular file at the top of a folder (waiting writes, handoffs).
 function readRecords(dir, folder) {
-  return new Map(filesIn(folder, () => true).map((name) => [name, readData(dir, join(folder, name))]));
+  return new Map(filesIn(folder, () => true).map((name) => [name, readOrMark(dir, join(folder, name))]));
 }
 
 // Counts, plus the names that a restore would add, drop or rewrite (so equal counts cannot hide a swap).
@@ -67,7 +78,7 @@ const SIDECARS = ["anchors.json", "synonyms.json", "feedback.jsonl", "links.json
 
 function readSidecar(dir, folder, name) {
   const path = join(folder, name);
-  return isFile(path) ? readData(dir, path) : null;
+  return isFile(path) ? readOrMark(dir, path) : null;
 }
 
 function readPinned(dir, folder) {

@@ -1,7 +1,7 @@
 // Commands added after 0.4: the benchmark runner, sync-check, links, the full backup and its restore,
 // the exports for other tools, the HTTP transport and stats. cli.mjs parses the arguments and
 // dispatches here; each function prints through io and returns an exit code, like the ones in cli.mjs.
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { applyRestore, describePlan, exportFull, planRestore, publicPlan, readBackupFile } from "./backup.mjs";
 import { BENCHMARK_FORMATS, KS, runBenchmark } from "./benchmark.mjs";
@@ -73,8 +73,26 @@ export function cmdBenchmark(io, values, usageError) {
   return 0;
 }
 
+// One line on stderr with exit code 1, or the same as one JSON object with --json, as cli.mjs does.
+function refuse(io, message) {
+  io.stderr(io.jsonErrors ? JSON.stringify(defuseValues({ error: message, exit_code: 1 })) : message);
+  return 1;
+}
+
+// What is at this name, without following a link: null when nothing is, also not a link that points nowhere.
+function whatIs(path) {
+  try {
+    return lstatSync(path);
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
 function writeFolder(out, files) {
-  if (existsSync(out) && readdirSync(out).length > 0) throw new StoreError(`refusing to write into ${out}: it is not empty. Choose a new folder.`);
+  const there = whatIs(out);
+  if (there !== null && !there.isDirectory()) throw new StoreError(`refusing to write into ${out}: it is not a folder. Give a new or empty folder with --out.`);
+  if (there !== null && readdirSync(out).length > 0) throw new StoreError(`refusing to write into ${out}: it is not empty. Choose a new folder.`);
   mkdirSync(out, { recursive: true });
   for (const file of files) {
     if (!/^[A-Za-z0-9._-]+$/.test(file.name)) throw new StoreError(`cannot write a file named "${file.name}".`);
@@ -93,11 +111,14 @@ export function cmdExportMore(io, dir, values, usageError) {
       io.stdout(text.replace(/\n$/, ""));
       return 0;
     }
-    if (existsSync(values.out)) {
-      io.stderr(`refusing to overwrite ${values.out}. Choose another name.`);
-      return 1;
+    // lstat, not existsSync: a link that points nowhere is a taken name too.
+    if (whatIs(values.out) !== null) return refuse(io, `refusing to overwrite ${values.out}. Choose another name.`);
+    try {
+      writeFileSync(values.out, text, { flag: "wx" });
+    } catch (error) {
+      if (error.code === "EEXIST") return refuse(io, `refusing to overwrite ${values.out}. Choose another name.`);
+      throw error;
     }
-    writeFileSync(values.out, text, { flag: "wx" });
     if (values.json) io.stdout(JSON.stringify({ status: "exported", format, memories: count, out: values.out, skipped }));
     else io.stdout(`Backed up ${count} memories (current and ended) with pins, anchors and links to ${values.out}. Put it back with: stashpad import ${values.out} --restore`);
     return 0;

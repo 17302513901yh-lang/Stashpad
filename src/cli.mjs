@@ -19,7 +19,7 @@ import { HOOK_EVENTS, parseEvent, runHook } from "./hooks.mjs";
 import { pinMemory, readPins, unpinMemory } from "./pins.mjs";
 import { recallBoth } from "./recall.mjs";
 import { rankedSearch } from "./rank.mjs";
-import { timeline } from "./timeline.mjs";
+import { timeline, timelineOptionError } from "./timeline.mjs";
 import { decodeCursor, encodeCursor } from "./paging.mjs";
 import { globalStore, locateStore } from "./locate.mjs";
 import { addSynonyms, logMiss, missReport } from "./misses.mjs";
@@ -870,6 +870,11 @@ function cmdSearch(io, dir, query, values) {
   if (results.length > 0) logShown(dir, { event: "cli search", ids: results.map((r) => r.id), chars: JSON.stringify(results).length });
   if (values.json) {
     io.stdout(JSON.stringify(defuseValues(results)));
+    // The array on stdout stays as it is; what was left out, and the words a fuzzy answer used, go
+    // to stderr as one JSON object with "note", only when there is something to say.
+    if (omitted > 0 || fuzzy) {
+      io.stderr(JSON.stringify(defuseValues({ note: "search", ...(omitted > 0 ? { omitted, max_chars: maxChars } : {}), ...(fuzzy ? { fuzzy } : {}) })));
+    }
     return 0;
   }
   if (results.length === 0) {
@@ -900,6 +905,9 @@ function cmdTimeline(io, dir, values) {
     if (values[name] !== undefined && !isDigitsOnly(values[name])) return usageError(io, `--${name} must be a whole number`);
   }
   const query = { around: values.around ?? null, since: values.since ?? null, until: values.until ?? null, days: values.days ?? null, limit: values.limit ?? null };
+  const wrong = timelineOptionError(query);
+  // Wrong option values are a usage error (exit 2), like list and search; the option names get their dashes.
+  if (wrong !== null) return usageError(io, wrong.replace(/\b(around|since|until|days|limit)\b(?= (must|is|\d|or|and))|(?<=(give|or|and|until) )\b(around|since|until)\b/g, "--$&"));
   const offset = decodeCursor(values.cursor, query);
   const result = timeline(dir, { ...query, offset });
   const next = result.more ? encodeCursor(offset + result.events.length, query) : null;
@@ -1423,7 +1431,7 @@ export async function run(argv, givenIo = defaultIo()) {
         // --explain: per candidate the words it shares with the request, what each counts for, what
         // use did to its rank, and why it was or was not recalled.
         if (result.explain && !values.json) {
-          if (result.explain.length === 0) io.stdout("No memory shares a word with this request.");
+          if (result.explain.length === 0) io.stdout("No memory shares a word of four or more letters with this request (shorter words, like vat or css, do not count in recall; search finds them).");
           for (const row of result.explain) {
             io.stdout(defuse(`${row.recalled ? "recalled" : "not recalled"}  ${row.id}  (${row.store}, ${row.kind})  ${row.reason}`));
             io.stdout(defuse(`      words: ${row.terms.filter((t) => t.kind !== "ignored").map((t) => `${t.term} ${t.weight}${t.kind === "exact" ? "" : ` (${t.kind})`}`).join(", ") || "none that count"}  sum ${row.rarity}  rank ${row.word_score} x use ${row.prior.factor}${row.prior.reasons.length ? ` (${row.prior.reasons.join("; ")})` : ""}`));

@@ -135,6 +135,23 @@ function checkWhole(name, value, fallback, max) {
   return n;
 }
 
+// The checks of timeline() that are about the option values alone, not about the store: the message
+// of the first one that fails, or null. The command line answers these with a usage error.
+export function timelineOptionError({ around = null, since = null, until = null, days = null, limit = null } = {}) {
+  try {
+    checkWhole("limit", limit, DEFAULT_TIMELINE_LIMIT, MAX_TIMELINE_LIMIT);
+    checkWhole("days", days, null, MAX_TIMELINE_DAYS);
+    const from = checkDay("since", since);
+    const to = checkDay("until", until);
+    if (around !== null && around !== undefined && (from || to)) throw new StoreError("give around, or since and until, not both.");
+    if (from && to && from > to) throw new StoreError(`since ${from} is later than until ${to}.`);
+  } catch (error) {
+    if (error instanceof StoreError) return error.message;
+    throw error;
+  }
+  return null;
+}
+
 // options: around (a memory id, a handoff id or a day), since, until (days), days, limit, offset.
 //   around  the days before and after that memory was written (or that day); default 3 each way
 //   since / until  a window by day; days alone means the last N days

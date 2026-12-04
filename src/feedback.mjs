@@ -4,8 +4,9 @@
 // lint:     what deserves a look: memories marked stale or wrong, agent memories nobody confirmed for a long time,
 //           memories that expire soon, broken supersede links, instruction-like text, and open handoffs past expiry.
 // Ideas from ai-memory's memory_feedback and lint (MIT, akitaonrails), rebuilt for Stashpad's review model.
-import { appendFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { basename, join } from "node:path";
+import { appendLine } from "./fsx.mjs";
 import { StoreError } from "./errors.mjs";
 import { withStoreLock } from "./lock.mjs";
 import { keyFor, openLine, readData, sealLine } from "./vault.mjs";
@@ -34,12 +35,15 @@ export function giveFeedback(dir, id, { signal, note = null, by = null } = {}) {
   }
   withStoreLock(dir, () => {
     keyFor(dir);
-    appendFileSync(join(dir, FEEDBACK), `${sealLine(dir, JSON.stringify({ at: new Date().toISOString(), id, signal, note, by }))}\n`);
+    appendLine(join(dir, FEEDBACK), sealLine(dir, JSON.stringify({ at: new Date().toISOString(), id, signal, note, by })));
   });
   let queued = null;
   if (signal === "wrong") {
     try {
-      queued = queueForget(dir, id, `marked wrong${note ? `: ${note}` : ""}`, by ? `feedback from ${by}` : "feedback", "agent");
+      // Only the request's name goes back, not the absolute path: the answer is an object, as the
+      // MCP output schema says, and holds no path of the person's machine.
+      const path = queueForget(dir, id, `marked wrong${note ? `: ${note}` : ""}`, by ? `feedback from ${by}` : "feedback", "agent");
+      queued = { id: basename(String(path)).replace(/\.json$/, "") };
     } catch (error) {
       queued = { error: error.message };
     }
