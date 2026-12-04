@@ -10,7 +10,7 @@ export const STOP_WORDS = [
   "anyone", "anything", "anyway", "around", "because", "been", "before", "being", "below", "between", "both",
   "cannot", "could", "does", "doing", "done", "down", "during", "each", "either", "else", "even", "ever",
   "every", "everyone", "everything", "from", "further", "going", "gonna", "have", "having", "hello", "here",
-  "hers", "herself", "himself", "however", "into", "itself", "just", "later", "less", "like", "many", "maybe",
+  "hers", "herself", "himself", "however", "into", "itself", "just", "later", "like", "many", "maybe",
   "more", "most", "much", "must", "myself", "never", "none", "nothing", "often", "okay", "once", "only", "onto",
   "other", "others", "ought", "ours", "ourselves", "over", "perhaps", "please", "quite", "rather", "really",
   "same", "shall", "should", "since", "some", "somebody", "someone", "something", "sometimes", "somewhere",
