@@ -65,6 +65,25 @@ class HttpError extends Error {
     this.status = status;
   }
 }
+// How much of a refused body is still read, and for how long, before the connection is cut.
+const DRAIN_BYTES = 8 * 1024 * 1024;
+const DRAIN_MS = 2000;
+// After a refused body the connection is not reused. What is left of the body is read and dropped
+// first: closing while the sender is still writing resets the connection, and on Windows the
+// sender then never sees the answer. A sender that keeps going is cut off.
+export function dropRestOfBody(req, res) {
+  res.setHeader("Connection", "close");
+  let dropped = 0;
+  const cut = setTimeout(() => req.destroy(), DRAIN_MS);
+  cut.unref();
+  req.on("data", (chunk) => {
+    dropped += chunk.length;
+    if (dropped > DRAIN_BYTES) req.destroy();
+  });
+  req.once("close", () => clearTimeout(cut));
+  req.resume();
+}
+
 const TOO_LARGE = () => new HttpError(413, `the request is too large (the limit is ${MAX_BODY_BYTES} bytes)`);
 
 function readJson(req) {
@@ -187,13 +206,10 @@ async function handle(req, res, ctx) {
   } catch (error) {
     if (error instanceof StoreError) return sendJson(res, 400, { error: error.message });
     if (error instanceof HttpError) {
-      // After a refused body the connection is not reused: what is left of the body is dropped,
-      // and the connection is closed once the answer is out.
-      if (error.status === 413) {
-        res.setHeader("Connection", "close");
-        res.once("finish", () => req.destroy());
-        req.resume();
-      }
+      // After a refused body the connection is not reused. What is left of the body is read and
+      // dropped first: closing while the sender is still writing resets the connection, and on
+      // Windows the sender then never sees the answer. A sender that keeps going is cut off.
+      if (error.status === 413) dropRestOfBody(req, res);
       return sendJson(res, error.status, { error: error.message });
     }
     throw error;

@@ -17,7 +17,7 @@ import { randomBytes, timingSafeEqual, createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { StoreError } from "./errors.mjs";
 import { PROTOCOL_VERSIONS, handleMessage } from "./mcp.mjs";
-import { hostAllowed, originAllowed } from "./ui.mjs";
+import { dropRestOfBody, hostAllowed, originAllowed } from "./ui.mjs";
 
 export const MCP_HTTP_PORT = 4318;
 export const MCP_PATH = "/mcp";
@@ -60,8 +60,7 @@ function readBody(req) {
     req.on("data", (chunk) => {
       size += chunk.length;
       if (size > MAX_MCP_BODY_BYTES) {
-        // Stop reading; the caller answers 413 and then closes the connection.
-        req.pause();
+        // Stop keeping it; the caller answers 413, drops the rest and closes the connection.
         req.removeAllListeners("data");
         reject(new StoreError("the request is too large"));
         return;
@@ -92,7 +91,7 @@ async function handle(req, res, ctx) {
     raw = await readBody(req);
   } catch (error) {
     if (!(error instanceof StoreError)) throw error;
-    res.once("finish", () => req.destroy());
+    dropRestOfBody(req, res);
     return send(res, 413, rpcError(-32600, error.message), { Connection: "close" });
   }
   let message;
