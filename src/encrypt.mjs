@@ -1,20 +1,23 @@
 // "stashpad encrypt" and "stashpad decrypt": convert a whole store, snapshots included.
 // Each file is rewritten on its own with a temp file and a rename, and reading accepts both forms,
 // so a run that stops halfway can simply be started again.
-import { existsSync, lstatSync, readdirSync, readFileSync, appendFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { StoreError } from "./errors.mjs";
-import { writeAtomic } from "./fsx.mjs";
+import { appendLine, writeAtomic } from "./fsx.mjs";
 import { withStoreLock } from "./lock.mjs";
 import { MARKER, SNAPSHOTS, assertWritable, hasSealedFiles, readStoreFormat, writeMarker } from "./safety.mjs";
 import { STORE_FORMAT } from "./version.mjs";
 import {
+  boundEncryption,
   encryptionOf,
+  envelopeOf,
   keyFor,
   newEncryption,
   openLineWith,
   openWith,
   passphraseFromEnv,
+  placeOf,
   sealLineWith,
   sealWith,
 } from "./vault.mjs";
@@ -77,11 +80,19 @@ function convert(dir, key, toSealed) {
         continue;
       }
       const raw = readFileSync(path);
-      const opened = openWith(key, raw);
-      if (toSealed && opened === null) {
-        writeAtomic(path, sealWith(key, raw));
+      // Memories, waiting writes and rejected writes are bound to their place inside this root.
+      const place = placeOf(root, path);
+      if (toSealed) {
+        if (envelopeOf(raw) !== 0) continue;
+        writeAtomic(path, sealWith(key, raw, place));
         changed += 1;
-      } else if (!toSealed && opened !== null) {
+      } else if (envelopeOf(raw) !== 0) {
+        let opened;
+        try {
+          opened = openWith(key, raw, place);
+        } catch (error) {
+          throw new StoreError(`${path}: ${error.message} Nothing else was changed by this file; move it out of the store (or restore it from a snapshot) and run the command again.`);
+        }
         writeAtomic(path, opened);
         changed += 1;
       }
@@ -105,7 +116,7 @@ export function encryptStore(dir, env = process.env) {
     if (!resumed) writeMarker(dir, readStoreFormat(dir) ?? STORE_FORMAT, { encryption: newEncryption(passphrase) });
     const key = keyFor(dir, { STASHPAD_PASSPHRASE: passphrase });
     const files = convert(dir, key, true);
-    appendFileSync(join(dir, "audit.jsonl"), `${sealLineWith(key, JSON.stringify({ at: new Date().toISOString(), action: "encrypted", id: "store", reason: `${files} files sealed` }))}\n`);
+    appendLine(join(dir, "audit.jsonl"), sealLineWith(key, JSON.stringify({ at: new Date().toISOString(), action: "encrypted", id: "store", reason: `${files} files sealed` })));
     return { files, resumed };
   });
 }
@@ -118,21 +129,64 @@ export function decryptStore(dir, env = process.env) {
     const key = keyFor(dir, env);
     const files = convert(dir, key, false);
     writeMarker(dir, readStoreFormat(dir) ?? STORE_FORMAT, { encryption: undefined });
-    appendFileSync(join(dir, "audit.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), action: "decrypted", id: "store", reason: `${files} files opened` })}\n`);
+    appendLine(join(dir, "audit.jsonl"), JSON.stringify({ at: new Date().toISOString(), action: "decrypted", id: "store", reason: `${files} files opened` }));
     return { files };
   });
 }
 
-// For doctor: how many data files in the store itself are still plain in an encrypted store.
+// For doctor: how many data files in the store and its snapshots are still plain in an encrypted store.
 export function plainFilesInEncryptedStore(dir) {
   if (encryptionOf(dir) === null) return 0;
   let count = 0;
   for (const { path, kind } of allRoots(dir).flatMap((root) => dataFiles(root))) {
     if (kind === "lines") {
       if (readFileSync(path, "utf8").split("\n").some((l) => l.trim() !== "" && !l.startsWith("SEALED1:"))) count += 1;
-    } else if (!readFileSync(path).subarray(0, 18).toString("utf8").startsWith("STASHPAD-SEALED-1:")) count += 1;
+    } else if (envelopeOf(readFileSync(path)) === 0) count += 1;
   }
   return count;
+}
+
+// Memories, waiting writes and rejected writes (snapshots included) that are still sealed with the
+// old envelope, which is not bound to the place of the file. Paths relative to the store.
+export function oldSealFiles(dir) {
+  if (encryptionOf(dir) === null) return [];
+  const found = [];
+  for (const root of allRoots(dir)) {
+    for (const { path, kind } of dataFiles(root)) {
+      if (kind === "file" && placeOf(root, path) !== null && envelopeOf(readFileSync(path)) === 1) found.push(path);
+    }
+  }
+  return found;
+}
+
+// Seals every old-envelope memory file again, bound to its place, and then records in the marker
+// that this store only accepts bound memory files. Files are done one by one and the marker last,
+// so a run that stops halfway is finished by running it again. Called by "stashpad migrate" while
+// it holds the store lock. Returns how many files were sealed again.
+export function bindStore(dir, env = process.env) {
+  const enc = encryptionOf(dir);
+  if (enc === null) return { files: 0, bound: false };
+  const key = keyFor(dir, env);
+  const todo = [];
+  for (const root of allRoots(dir)) {
+    for (const { path, kind } of dataFiles(root)) {
+      const place = kind === "file" ? placeOf(root, path) : null;
+      if (place === null) continue;
+      const raw = readFileSync(path);
+      if (envelopeOf(raw) !== 1) continue;
+      // Everything is opened before anything is written: one file that does not open stops the run.
+      let opened;
+      try {
+        opened = openWith(key, raw);
+      } catch (error) {
+        throw new StoreError(`${path}: ${error.message} Move this file out of the store (or restore it from a snapshot), then run "stashpad migrate" again.`);
+      }
+      todo.push({ path, place, opened });
+    }
+  }
+  for (const { path, place, opened } of todo) writeAtomic(path, sealWith(key, opened, place));
+  if (enc.envelope !== 2) writeMarker(dir, readStoreFormat(dir) ?? STORE_FORMAT, { encryption: boundEncryption(enc, key) });
+  return { files: todo.length, bound: true };
 }
 
 export { MARKER };

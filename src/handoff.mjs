@@ -4,8 +4,8 @@
 // writes (manual) goes before one a tool or hook writes (auto), and a newer auto note expires the older open auto
 // notes. The idea follows ai-memory's typed handoffs (MIT, akitaonrails); this is Stashpad's own small version:
 // one JSON file per handoff in <store>/handoffs, sealed when the store is encrypted, written under the store lock.
-import { existsSync, mkdirSync, readdirSync, appendFileSync } from "node:fs";
-import { writeAtomic } from "./fsx.mjs";
+import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { appendLine, writeAtomic } from "./fsx.mjs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { StoreError } from "./errors.mjs";
@@ -34,7 +34,7 @@ function write(dir, record) {
 }
 
 function audit(dir, entry) {
-  appendFileSync(join(dir, "audit.jsonl"), `${sealLine(dir, JSON.stringify({ at: new Date().toISOString(), ...entry }))}\n`);
+  appendLine(join(dir, "audit.jsonl"), sealLine(dir, JSON.stringify({ at: new Date().toISOString(), ...entry })));
 }
 
 function readAll(dir) {

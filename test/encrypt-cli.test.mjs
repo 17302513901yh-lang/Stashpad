@@ -75,7 +75,7 @@ test("encrypt with an io.env passphrase seals the memory and explains recovery",
   assert.deepEqual(h.err, []);
   assert.match(h.out.join("\n"), /Encrypted the store \(\d+ files sealed, snapshots included\)/);
   assert.match(h.out.join("\n"), /Keep the passphrase safe/);
-  assert.match(memory(dir), /^STASHPAD-SEALED-1:/);
+  assert.match(memory(dir), /^STASHPAD-SEALED-2:/);
   assert.ok(!memory(dir).includes(TEXT));
 });
 
@@ -100,7 +100,7 @@ test("decrypt without --yes preserves all sealed store files", async (t) => {
   assert.deepEqual(h.err, []);
   assert.match(h.out.join("\n"), /Nothing changed\. Run again with --yes/);
   assert.deepEqual(files(dir), before);
-  assert.match(memory(dir), /^STASHPAD-SEALED-1:/);
+  assert.match(memory(dir), /^STASHPAD-SEALED-2:/);
 });
 
 test("decrypt --yes restores plain memory and list needs no passphrase", async (t) => {
