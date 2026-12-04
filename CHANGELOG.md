@@ -133,6 +133,8 @@
 
 - **A hook before a file is edited:** `stashpad hook pre-tool` (wired to `PreToolUse` for `Edit`, `Write`, `MultiEdit` and `NotebookEdit` in the Claude Code plugin) adds the memories anchored to the file about to be changed, or to a folder above it: decisions first, at most 3 and 500 characters, each once per session, shared with the prompt hook's list. It only adds context, never a permission decision, prints nothing when no memory is anchored to the file, and never fails the tool call. `stashpad doctor` counts it as hook wiring. See docs/HOOKS.md.
 
+- **`stashpad mcp --http` gives structured answers too:** a request over HTTP stands alone, so the server reads the negotiated version from the `MCP-Protocol-Version` header; with `2025-06-18` the tools return `structuredContent` and list their `outputSchema`, as over stdio. `stashpad_get` takes `depth` with one `id` (not with `ids`), and `stashpad_recent` pages with `stats` on.
+
 ## 0.4.0
 
 Local memory upgrades (file anchors, decisions with their reasons, once-per-session recall, fenced output, stronger secret checks) and a round of fixes from contributors. The tool contract changed: `stashpad_save` takes the optional arguments `files`, `why` and `rejected`; existing calls work as before.

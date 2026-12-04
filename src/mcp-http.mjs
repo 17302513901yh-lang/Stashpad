@@ -16,7 +16,7 @@
 import { randomBytes, timingSafeEqual, createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { StoreError } from "./errors.mjs";
-import { handleMessage } from "./mcp.mjs";
+import { PROTOCOL_VERSIONS, handleMessage } from "./mcp.mjs";
 import { hostAllowed, originAllowed } from "./ui.mjs";
 
 export const MCP_HTTP_PORT = 4318;
@@ -101,12 +101,17 @@ async function handle(req, res, ctx) {
   } catch {
     return send(res, 400, rpcError(-32700, "parse error"));
   }
+  // Each request stands alone (no session), so the protocol version the client negotiated comes
+  // from its MCP-Protocol-Version header, as the HTTP transport asks. Without a known version the
+  // answers are the plain ones: no outputSchema and no structuredContent.
+  const asked = req.headers["mcp-protocol-version"];
+  const context = { dir: ctx.dir, ...(PROTOCOL_VERSIONS.includes(asked) ? { protocolVersion: asked } : {}) };
   if (Array.isArray(message)) {
     if (message.length === 0 || message.length > MAX_BATCH) return send(res, 400, rpcError(-32600, `a batch holds 1 to ${MAX_BATCH} messages`));
-    const replies = message.map((m) => handleMessage(m, { dir: ctx.dir })).filter((r) => r !== null);
+    const replies = message.map((m) => handleMessage(m, context)).filter((r) => r !== null);
     return replies.length === 0 ? send(res, 202, null) : send(res, 200, replies);
   }
-  const reply = handleMessage(message, { dir: ctx.dir });
+  const reply = handleMessage(message, context);
   // A notification has no answer: 202 Accepted with no body.
   return reply === null ? send(res, 202, null) : send(res, 200, reply);
 }

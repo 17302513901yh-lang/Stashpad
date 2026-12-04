@@ -205,7 +205,8 @@ test("the plain JSON Lines import still goes through review (restore is a separa
 
 test("no agent tool can restore a backup or export files", () => {
   const text = JSON.stringify(TOOLS);
-  assert.doesNotMatch(text, /restore|backup|obsidian|cursor/i);
+  // A bare "cursor" is the paging argument of the list-like tools; the export is cursor-mdc.
+  assert.doesNotMatch(text, /restore|backup|obsidian|cursor-mdc|cursor rules|\.mdc/i);
 });
 
 test("the README no longer calls the review-queue export a backup, and names the real one", () => {
