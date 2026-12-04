@@ -756,5 +756,5 @@ test("export with an unknown --format names the refused value (#158)", async () 
   const dir = freshDir();
   const rejected = harness();
   assert.equal(await run(["export", "--format", "csv", "--dir", dir], rejected.io), 2);
-  assert.equal(rejected.err.join("\\n"), 'export --format must be jsonl or markdown, not "csv".\\nRun "stashpad --help" for all commands.');
+  assert.equal(rejected.err.join("\n"), 'export --format must be jsonl or markdown, not "csv".\nRun "stashpad --help" for all commands.');
 });
