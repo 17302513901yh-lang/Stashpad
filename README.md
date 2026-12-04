@@ -52,6 +52,7 @@ Claude Code users can install the plugin instead, which also adds the hooks belo
 | Agent writes | wait for a person to accept them | stored directly | stored directly | the agent can edit the file if it may write files |
 | Search | words (BM25) + synonyms; misses some rewordings | semantic (embeddings) | substring match | the agent reads all of it |
 | Old facts | ended with dates and a supersede chain | updated or deleted | edited in place | edited by hand |
+| Stale facts | `verify` holds each memory against the code (files, scripts, packages, versions) and newer memories; verdict and trust score with every result | not checked against the code | not checked | not checked |
 | Compaction | brief and pins come back right after it; an automatic handoff is left before it; per-prompt recall starts over | depends on the client | depends on the client | yes (always loaded) |
 | Safety | review queue, secret and hidden-text checks, fenced and defused output, optional encryption | depends on setup | none built in | none |
 | License | MIT | Apache-2.0 | MIT / Apache-2.0 | – |
@@ -101,6 +102,8 @@ stashpad links db-choice-v2 --depth 1   # its links and the memories around it (
 stashpad confirm db-choice-v2      # still true; doctor flags agent memories nobody confirmed for 180 days
 stashpad anchor tax-rules src/billing/tax.ts   # recall and lint say when that file changes; confirm re-anchors
 stashpad anchors --changed         # anchored memories whose files changed, moved or are gone
+stashpad verify                    # hold every memory against the code: confirmed, drifted, broken or contradicted, with evidence
+stashpad verify --changed --propose   # only memories about changed files; queue the fixes for review
 stashpad shown                     # what was put in front of the agent: memory ids and sizes, never text
 stashpad handoff leave --text "Half done: auth. Next: tests."   # a note the next session reads once
 stashpad handoff claim             # take it (a person's notes first); listing never takes one
@@ -119,6 +122,21 @@ Search is BM25 over the words of each memory (synonyms count half), computed per
 - **The matching line.** A result shows its first line as `summary`; when another line matches better it also carries that line as `snippet`, and `snippet_terms` names the matched words. `--max-chars N` (`max_chars` over MCP) keeps the results within a character budget: whole results are left out from the end, and the answer says how many.
 - **Use.** The word score is multiplied by a small factor from what the store already knows: the latest feedback (`helpful` up to +0.2, `stale` x0.8, `wrong` x0.6), how often the memory was opened by id (up to +0.1), and for agent, tool and web memories how long ago a person confirmed them (after 90 days it fades, to x0.85 after a year). A person's own memories do not fade, and a pinned memory is never lowered or pushed off the page. `--explain` shows every matched word with its weight and rarity, the word score, the factor and its reasons.
 - **A fuzzy fallback.** When no memory holds the words asked for, Stashpad looks for the store's own words that are close to them (edit distance, a shared prefix, or shared letter trigrams: `postgress`, `authentification`) and for words the store nearly always uses together with those. Such results are marked `fuzzy`, with what was asked and what was used, and the search still counts as a miss in `stashpad misses`. Recall never uses the fallback. There is no embedding search: an optional external embedding command would add a second ranking that cannot be explained term by term, so it was left out.
+
+### Memory that stays true
+
+A remembered "we run `npm run lint`" or "the pool lives in `src/db.ts`" outlives the script and the file, and a memory that is confidently wrong is worse than none. `stashpad verify` holds every memory against the repository as it is now: the files it is anchored to (by region: git still holds the file as it was when the memory was confirmed, so "the lines that name `parseConfig` are unchanged" and "`RETRIES` was there and is gone" are told apart), the paths, scripts, make targets, packages and versions its text names, and what newer memories say was replaced. Each memory gets a verdict (`confirmed`, `drifted`, `broken`, `contradicted`, `unchecked`), the evidence and a trust score from 0 to 100.
+
+```text
+$ stashpad verify
+Verified 7 memories against /work/shop: 1 confirmed, 1 drifted, 3 broken, 1 contradicted, 1 unchecked.
+broken        express-major  (fact, trust 35/100)
+    broken        the memory says Express 4; package.json has ^5.0.1
+contradicted  tests-jest  (fact, trust 30/100)
+    contradicted  this memory relies on Jest; the memory tests-vitest (2026-12-04) says: "We replaced Jest with Vitest for speed."
+```
+
+The verdict travels with the memory: every search result and every `get` carries `check` (verdict, trust score, the finding that decided it), a disproved memory moves down in search and recall (drifted x0.85, broken x0.6, contradicted x0.5; pins are never lowered), and after an agent edits a file the `post-tool` hook names the memories that edit just disproved. Nothing is rewritten: `stashpad verify --propose` puts a corrected memory (a moved path) or an ending request (with the evidence) in the review queue, and `--changed`, `--since <revision>` and `--strict` make it a check for CI or a git hook. Fixed rules, local reads, no model. See [docs/VERIFY.md](docs/VERIFY.md) for every rule and its limits.
 
 `stashpad timeline` lists what happened, newest first, from the audit log, the handoffs and the supersede chains: `--around <id|date>` (with `--days N` each way), `--since`, `--until`, or `--days N` for the last N days; `--limit` and `--cursor` page through it.
 
@@ -146,7 +164,7 @@ stashpad audit
 }
 ```
 
-Nine tools: `stashpad_search`, `stashpad_get`, `stashpad_recent`, `stashpad_about`, `stashpad_save`, `stashpad_forget`, `stashpad_handoff`, `stashpad_feedback`, `stashpad_timeline`. `stashpad_save` takes optional `files` (read when a person accepts) and, for decisions, `why` and `rejected`. `stashpad_search` takes `max_chars`, `explain` and `cursor`; `stashpad_get` takes `ids` to read several memories in one call. The server also offers resources (`stashpad://brief`, `stashpad://handoff`, `stashpad://memory/<id>`) and the prompts `recall` and `handover`, and gives structured answers to clients on protocol version 2025-06-18 or later. More in [docs/ANY-AGENT.md](docs/ANY-AGENT.md).
+Nine tools: `stashpad_search`, `stashpad_get`, `stashpad_recent`, `stashpad_about`, `stashpad_save`, `stashpad_forget`, `stashpad_handoff`, `stashpad_feedback`, `stashpad_timeline`. `stashpad_save` takes optional `files` (read when a person accepts) and, for decisions, `why` and `rejected`. `stashpad_search` takes `max_chars`, `explain` and `cursor`; `stashpad_get` takes `ids` to read several memories in one call. Every search result and `get` carries `check` (is it still true for the code as it is: a verdict and a trust score); `stashpad_get` with `verify: true` adds the evidence, and `stashpad_recent` with `verify: true` verifies the whole store. The server also offers resources (`stashpad://brief`, `stashpad://handoff`, `stashpad://memory/<id>`) and the prompts `recall` and `handover`, and gives structured answers to clients on protocol version 2025-06-18 or later. More in [docs/ANY-AGENT.md](docs/ANY-AGENT.md).
 
 For a client that wants an address instead of a command, `stashpad mcp --http [--port N]` serves the same tools over HTTP on this computer only, with a bearer token on every request. See [docs/HTTP.md](docs/HTTP.md).
 
@@ -196,6 +214,7 @@ Imports come in as JSON Lines (`id`, `kind`, `text`, optional `valid_from`, `sou
 - [Search words and synonyms](docs/FORMAT.md#search-words-and-synonyms)
 - [Handoffs, feedback, lint, expiry and ReversePort](docs/HANDOFFS.md)
 - [Hooks: survive compaction, pinned rules, recall per prompt](docs/HOOKS.md)
+- [Verify: memory held against the code, verdicts, trust score, proposals](docs/VERIFY.md)
 - [Optional encryption](docs/ENCRYPTION.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Changelog](CHANGELOG.md)

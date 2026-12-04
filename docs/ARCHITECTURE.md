@@ -26,6 +26,10 @@ graph LR
   recall --> rank
   rank --> store
   hooks --> pathrecall["pathrecall.mjs"]
+  hooks --> verify["verify.mjs"]
+  rank --> verify
+  verify --> claims["claims.mjs"]
+  verify --> repofacts["repofacts.mjs"]
   mcp --> store["store.mjs"]
   ui --> store
   brief --> store
@@ -72,7 +76,7 @@ graph LR
 | `fsx.mjs` | File writes that never leave a half-written file (temp file, then rename; a new file is linked into place so it never replaces one), and log appends that start on a new line after a cut-short one. |
 | `errors.mjs`, `version.mjs` | Errors that carry a message meant for a person; the one place for version numbers. |
 | `decisions.mjs`, `anchors.mjs` | Decisions as memories with a fixed layout; file anchors: what a memory's files looked like when saved. |
-| `git.mjs` | The little Stashpad asks git: the branch, and which files are not committed. |
+| `git.mjs` | The little Stashpad asks git: the branch, which files are not committed, which files differ since a revision, and the earlier version of a file by its blob id (for `verify`). |
 | `sessions.mjs`, `shown.mjs` | Per-session hook state; what Stashpad already put in front of an agent. |
 | `setup.mjs`, `statusline.mjs` | The settings that connect an agent client; the one-line status bar for an agent app. |
 | `cli-more.mjs` | The commands added after 0.4 (`sync-check`, `link`, `links`, `stats`, the benchmark runner, backup and exports); `cli.mjs` dispatches to it. |
@@ -89,6 +93,8 @@ graph LR
 | `timeline.mjs`, `paging.mjs` | What happened, newest first, from the audit log, the handoffs and the supersede chains; cursors for the list-like tools. |
 | `mcp-extras.mjs` | MCP resources (`stashpad://brief`, `stashpad://handoff`, `stashpad://memory/<id>`), the prompts `recall` and `handover`, and the output schemas of the tools. |
 | `pathrecall.mjs` | The memories anchored to the file an agent is about to edit (the `pre-tool` hook). |
+| `verify.mjs` | Truth maintenance (`stashpad verify`, the `check` on every recalled memory, the `post-tool` hook): a verdict per memory with its evidence and a trust score, what a verdict does to search, and the proposals for the review queue. See [VERIFY.md](VERIFY.md). |
+| `claims.mjs`, `repofacts.mjs` | What a memory's text says that can be checked (paths, scripts, make targets, packages, versions, quoted names, "replaced X"), by fixed rules; what the repository's manifests and files say about the same things. |
 
 ## A store folder
 

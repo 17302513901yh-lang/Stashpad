@@ -17,6 +17,7 @@ and a person decides what is kept. Read this once, then use the table below.
 | pick up where the last session stopped | `stashpad_handoff` action `claim` | the note is yours; no other session gets it |
 | leave a note for the next session | `stashpad_handoff` action `leave` | read once; a person's notes go first |
 | say a memory helped, is stale or is wrong | `stashpad_feedback` | wrong also asks for it to end |
+| know whether a memory still holds | `check` on every `stashpad_search` result and `stashpad_get`; `stashpad_get {id, verify: true}`; `stashpad_recent {verify: true}` | a verdict (`confirmed`, `drifted`, `broken`, `contradicted`, `unchecked`), a trust score 0-100 and the evidence, from the code as it is now |
 | see what happened and when | `stashpad_timeline` | changes, handoffs and replaced memories, newest first; `around` a memory id or a date |
 
 If your client does not run MCP, use the CLI. The commands are:
@@ -96,6 +97,20 @@ own text and was defused.
 A note like `(changed since saved: src/db.ts)` or `(moved: a.ts -> b.ts)` after a memory means the file it is about
 changed since a person last confirmed it: read the file before you rely on the memory. A decision shows
 `(rejected: X; why: Y)`: do not propose X again without a new reason.
+
+## Is it still true? (`check`)
+
+Every search result and every `get` carries `check: { verdict, trust_score, why }`, worked out from the repository as it is now (fixed rules, no model; `stashpad verify` on the command line, [docs/VERIFY.md](docs/VERIFY.md)):
+
+- `confirmed`: what could be checked holds (the anchored file is as it was, the script, path, package or version it names is there). Rely on it as far as its `trust` allows.
+- `unchecked`: it says nothing that can be checked. Not a warning.
+- `drifted`: its file changed or moved, or it was marked stale. Read the file before you rely on it.
+- `broken`: something it says is no longer so; `why` says what ("`npm run lint`: package.json has no script \"lint\""). Do not act on it. If you know what is true now, propose it with `stashpad_save` and `supersedes`; otherwise mark it with `stashpad_feedback` (`stale` or `wrong`).
+- `contradicted`: a newer memory says what it relies on was replaced, or it was marked wrong. Use the newer one.
+
+`stashpad_get {id, verify: true}` returns all the evidence and the proposed fix. `stashpad_recent {verify: true}` verifies the whole store and lists what needs attention: a good first call in a project you have not seen for a while. After you edit a file, the `post-tool` hook may tell you that the edit made a memory untrue; answer it the same way. You never fix a memory in place: every correction is a proposal a person accepts.
+
+With a shell: `stashpad verify --json`, `stashpad verify <id> --json`, `stashpad verify --changed --json` (only memories about files git says changed), and `stashpad verify --propose` (queues the mechanical fixes and ending requests for a person).
 
 ## Reading the output
 
