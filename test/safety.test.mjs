@@ -273,6 +273,68 @@ test("restore preview counts a waiting forget request", () => {
   assert.deepEqual(preview.waiting, { now: 1, after: 0, changed: ["forget-a.json"] });
 });
 
+test("restore preview sees a restored sidecar file such as file anchors", () => {
+  const dir = join(fresh(), "store");
+  save(dir, "a");
+  writeFileSync(join(dir, "anchors.json"), JSON.stringify({ anchors: { a: { "src/db.ts": "h1" } } }));
+  const snap = createSnapshot(dir, "before");
+  // Only a confirmation of the anchors changed since the snapshot: no memory file differs.
+  writeFileSync(join(dir, "anchors.json"), JSON.stringify({ anchors: { a: { "src/db.ts": "h2" } } }));
+  const preview = previewRestore(dir, snap.name);
+  assert.deepEqual(preview.sidecars, ["anchors.json"]);
+  assert.equal(preview.nothingToChange, false);
+  assert.match(describePreview(preview).join("\n"), /other files +anchors\.json/);
+  rmSync(join(dir, "anchors.json"));
+  assert.deepEqual(previewRestore(dir, snap.name).sidecars, ["anchors.json"], "a missing file is a difference");
+});
+
+test("restore preview tells a missing valid_to from a valid null one", () => {
+  const dir = join(fresh(), "store");
+  save(dir, "a");
+  const snap = createSnapshot(dir, "before");
+  const file = join(dir, "a.md");
+  writeFileSync(file, readFileSync(file, "utf8").replace(/^valid_to: .*\n/m, ""));
+  const preview = previewRestore(dir, snap.name);
+  assert.deepEqual(preview.readable, [{ id: "a", reason: "damaged now; readable after" }]);
+  assert.equal(preview.nothingToChange, false);
+  assert.deepEqual(preview.changeText, [], "a damaged file is not also reported as a text change");
+  assert.match(describePreview(preview).join("\n"), /readability +a \(damaged now; readable after\)/);
+});
+
+test("restore preview uses whether a memory is current today, not whether it has an end date", () => {
+  const today = "2026-06-01";
+  const dir = join(fresh(), "store");
+  save(dir, "a");
+  save(dir, "b");
+  const withEnd = (id, day) => {
+    const file = join(dir, `${id}.md`);
+    writeFileSync(file, readFileSync(file, "utf8").replace(/^valid_to: .*$/m, `valid_to: ${day}`));
+  };
+  // The snapshot has "a" ending in the future (still current) and "b" ending in the future too.
+  withEnd("a", "2026-07-01");
+  withEnd("b", "2026-07-01");
+  const snap = createSnapshot(dir, "before");
+
+  // Live: "a" ended today (no longer current), "b" now ends on another future day (still current).
+  withEnd("a", today);
+  withEnd("b", "2026-08-01");
+  const preview = previewRestore(dir, snap.name, today);
+  assert.deepEqual(preview.bringBack, [{ id: "a", reason: `ended ${today}; current again` }]);
+  assert.deepEqual(preview.end, []);
+  assert.deepEqual(preview.otherChange, ["b"], "a moved future end date is a date change, not an ending");
+
+  // The other way round: live is current, the snapshot has the memory ended on a past day.
+  const later = join(fresh(), "store2");
+  save(later, "c");
+  const file = join(later, "c.md");
+  writeFileSync(file, readFileSync(file, "utf8").replace(/^valid_to: .*$/m, "valid_to: 2026-05-01"));
+  const ended = createSnapshot(later, "ended");
+  writeFileSync(file, readFileSync(file, "utf8").replace(/^valid_to: .*$/m, "valid_to: null"));
+  const ending = previewRestore(later, ended.name, today);
+  assert.deepEqual(ending.end, [{ id: "c", validTo: "2026-05-01", validFrom: "2026-01-10" }]);
+  assert.match(describePreview(ending).join("\n"), /end +c \(ends 2026-05-01 in the snapshot\)/);
+});
+
 test("restore preview text cannot be forged through ids", () => {
   const lines = describePreview({
     name: "n", bringBack: [], end: [], changeText: [], confirmation: [], otherChange: [],

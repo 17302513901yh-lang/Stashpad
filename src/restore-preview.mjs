@@ -7,9 +7,10 @@
 import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { StoreError } from "./errors.mjs";
-import { parseMemory } from "./memory-format.mjs";
+import { parseMemory, validateMemory } from "./memory-format.mjs";
 import { checkSnapshotName } from "./safety.mjs";
 import { defuse } from "./security.mjs";
+import { isCurrent, todayIso } from "./store.mjs";
 import { readData } from "./vault.mjs";
 
 const isFile = (path) => existsSync(path) && lstatSync(path).isFile();
@@ -19,19 +20,23 @@ function filesIn(folder, keep) {
   return readdirSync(folder).filter((name) => keep(name) && isFile(join(folder, name))).sort();
 }
 
-// id -> { validTo, confirmed, other, text } for every memory file at the top of a folder. "other" is the
-// rest of the frontmatter (kind, valid_from, source and so on), normalised so that formatting alone
-// is not a difference.
+// id -> { valid, validFrom, validTo, confirmed, other, text } for every memory file at the top of a folder.
+// "other" is the rest of the frontmatter (kind, source and so on), normalised so that formatting alone is
+// not a difference. A file that fails the same check the store applies when it reads (a missing required
+// key counts) is not valid: the store skips it, so it is not searchable, and a missing valid_to is not the
+// same as a valid null one.
 function readMemories(dir, folder) {
   const memories = new Map();
   for (const name of filesIn(folder, (n) => n.endsWith(".md"))) {
     const text = readData(dir, join(folder, name));
-    const { meta, body, errors } = parseMemory(text);
+    const id = name.slice(0, -3);
+    const { errors } = validateMemory(text, id);
+    const { meta, body } = parseMemory(text);
     memories.set(
-      name.slice(0, -3),
+      id,
       errors.length
-        ? { validTo: null, confirmed: null, other: "", text: text.replace(/\r\n/g, "\n").trim() }
-        : { validTo: meta.valid_to ?? null, confirmed: meta.last_confirmed_at ?? null, other: otherMeta(meta), text: body },
+        ? { valid: false, validFrom: null, validTo: null, confirmed: null, other: "", text: text.replace(/\r\n/g, "\n").trim() }
+        : { valid: true, meta, validFrom: meta.valid_from, validTo: meta.valid_to, confirmed: meta.last_confirmed_at ?? null, other: otherMeta(meta), text: body },
     );
   }
   return memories;
@@ -55,6 +60,16 @@ function compareRecords(dir, now, after) {
   return { now: a.size, after: b.size, changed };
 }
 
+// Files at the top of the store that a restore also puts back, besides memories and pins (file anchors,
+// synonyms, feedback). Compared by opened content, like waiting writes. A file that is missing on one side
+// counts as different from one that is there.
+const SIDECARS = ["anchors.json", "synonyms.json", "feedback.jsonl"];
+
+function readSidecar(dir, folder, name) {
+  const path = join(folder, name);
+  return isFile(path) ? readData(dir, path) : null;
+}
+
 function readPinned(dir, folder) {
   const path = join(folder, "pins.json");
   if (!isFile(path)) return [];
@@ -70,7 +85,7 @@ function readPinned(dir, folder) {
 const sameList = (a, b) => a.length === b.length && a.every((id, i) => id === b[i]);
 
 // Throws the same errors as a real restore for a bad or unknown name.
-export function previewRestore(dir, name) {
+export function previewRestore(dir, name, today = todayIso()) {
   const source = checkSnapshotName(dir, name);
   const now = readMemories(dir, dir);
   const after = readMemories(dir, source);
@@ -81,6 +96,7 @@ export function previewRestore(dir, name) {
   const changeText = [];
   const confirmation = [];
   const otherChange = [];
+  const readable = [];
   for (const id of [...after.keys()].sort()) {
     const was = now.get(id);
     const will = after.get(id);
@@ -88,17 +104,32 @@ export function previewRestore(dir, name) {
       bringBack.push({ id, reason: "not in the store now" });
       continue;
     }
-    if (was.validTo !== null && will.validTo === null) bringBack.push({ id, reason: `ended ${was.validTo}; current again` });
-    else if (was.validTo !== will.validTo) end.push({ id, validTo: will.validTo });
+    if (was.valid !== will.valid) {
+      readable.push({ id, reason: will.valid ? "damaged now; readable after" : "readable now; damaged after" });
+    } else if (was.valid) {
+      // What matters is whether the memory is in force today, not whether it has an end date: a future end
+      // date is still current, and a start date in the future is not.
+      const wasCurrent = isCurrent(was.meta, today);
+      const willCurrent = isCurrent(will.meta, today);
+      if (!wasCurrent && willCurrent) {
+        bringBack.push({ id, reason: `${was.validTo !== null && was.validTo <= today ? `ended ${was.validTo}` : `starts ${was.validFrom}`}; current again` });
+      } else if (wasCurrent && !willCurrent) {
+        end.push({ id, validTo: will.validTo, validFrom: will.validFrom });
+      } else if (was.validTo !== will.validTo) {
+        otherChange.push(id);
+      }
+    }
+    if (was.valid !== will.valid) continue; // said above; the two sides are not comparable field by field
     if (was.text !== will.text) changeText.push(id);
     if (was.confirmed !== will.confirmed) confirmation.push(id);
-    if (was.other !== will.other) otherChange.push(id);
+    if (was.other !== will.other && !otherChange.includes(id)) otherChange.push(id);
   }
   for (const id of [...now.keys()].sort()) if (!after.has(id)) remove.push(id);
 
   const waiting = compareRecords(dir, join(dir, "pending"), join(source, "pending"));
   const handoffCount = compareRecords(dir, join(dir, "handoffs"), join(source, "handoffs"));
   const pins = { now: readPinned(dir, dir), after: readPinned(dir, source) };
+  const sidecars = SIDECARS.filter((file) => readSidecar(dir, dir, file) !== readSidecar(dir, source, file));
 
   return {
     name,
@@ -108,12 +139,14 @@ export function previewRestore(dir, name) {
     changeText,
     confirmation,
     otherChange,
+    readable,
+    sidecars,
     waiting,
     handoffs: handoffCount,
     pins,
     nothingToChange:
       !bringBack.length && !remove.length && !end.length && !changeText.length && !confirmation.length && !otherChange.length &&
-      !waiting.changed.length && !handoffCount.changed.length && sameList(pins.now, pins.after),
+      !readable.length && !sidecars.length && !waiting.changed.length && !handoffCount.changed.length && sameList(pins.now, pins.after),
   };
 }
 
@@ -128,16 +161,20 @@ function recordRow(record) {
 
 export function describePreview(preview) {
   if (preview.nothingToChange) {
-    return [`Restoring ${safe(preview.name)} would not change any memory, waiting write, handoff or pin.`];
+    return [`Restoring ${safe(preview.name)} would not change any memory, waiting write, handoff, pin or other store file.`];
   }
   const lines = [`Restoring ${safe(preview.name)} would:`];
   const row = (label, text) => lines.push(`  ${label.padEnd(12)} ${text}`);
   for (const item of preview.bringBack) row("bring back", `${safe(item.id)} (${safe(item.reason)})`);
   if (preview.remove.length) row("remove", `${names(preview.remove)} (saved after the snapshot; kept in the safety snapshot)`);
-  for (const item of preview.end) row("end", `${safe(item.id)} (ended ${safe(item.validTo ?? "never")} in the snapshot)`);
+  for (const item of preview.readable ?? []) row("readability", `${safe(item.id)} (${safe(item.reason)})`);
+  for (const item of preview.end) {
+    row("end", `${safe(item.id)} (${item.validTo === null ? `starts ${safe(item.validFrom)}` : `ends ${safe(item.validTo)}`} in the snapshot)`);
+  }
   if (preview.changeText.length) row("change text", names(preview.changeText));
   if (preview.confirmation.length) row("confirmed", `${names(preview.confirmation)} (last confirmed date changes)`);
   if (preview.otherChange.length) row("change info", `${names(preview.otherChange)} (kind, dates or source)`);
+  if (preview.sidecars?.length) row("other files", `${names(preview.sidecars)} (file anchors, synonyms, feedback)`);
   if (preview.waiting.changed.length) row("waiting", recordRow(preview.waiting));
   if (preview.handoffs.changed.length) row("handoffs", recordRow(preview.handoffs));
   if (!sameList(preview.pins.now, preview.pins.after)) {
