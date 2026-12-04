@@ -8,6 +8,7 @@ import { run } from "../src/cli.mjs";
 import { TOOLS } from "../src/mcp.mjs";
 import { contractOf } from "../src/contract.mjs";
 import { VERSION } from "../src/version.mjs";
+import { pinMemory } from "../src/pins.mjs";
 import { saveMemory, listMemories, searchMemories, StoreError } from "../src/store.mjs";
 import {
   MARKER,
@@ -168,4 +169,69 @@ test("CLI: snapshot, snapshots, restore needs --yes, migrate, contract, --versio
   h = harness();
   assert.equal(await run(["--version"], h.io), 0);
   assert.equal(h.out[0], `stashpad ${VERSION}`);
+});
+
+// Every file under a folder with its bytes, to prove that a preview writes nothing.
+function treeState(folder) {
+  const out = {};
+  const walk = (path) => {
+    for (const entry of readdirSync(path, { withFileTypes: true })) {
+      const full = join(path, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else out[full] = readFileSync(full, "utf8");
+    }
+  };
+  walk(folder);
+  return out;
+}
+
+test("restore preview lists what a restore would bring back, remove, change, and writes nothing", async () => {
+  const dir = join(fresh(), "store");
+  save(dir, "a", "Alpha uses Node 20.");
+  save(dir, "b", "Release steps v1.");
+  save(dir, "c", "Gamma is the old plan.");
+  pinMemory(dir, "a");
+  save(dir, "p1", "A waiting note one.", { sourceType: "agent" });
+  const snap = createSnapshot(dir, "before");
+
+  save(dir, "d", "Delta came later.");
+  save(dir, "c2", "Gamma is the new plan.", { supersedes: "c" });
+  writeFileSync(join(dir, "b.md"), readFileSync(join(dir, "b.md"), "utf8").replace("v1", "v2"));
+  pinMemory(dir, "b");
+  save(dir, "p2", "Zebra crossing paint schedule moved to Thursdays.", { sourceType: "agent" });
+
+  const before = treeState(dir);
+  const h = harness();
+  assert.equal(await run(["restore", snap.name, "--dir", dir, "--json"], h.io), 0);
+  const value = JSON.parse(h.out[0]);
+  assert.equal(value.status, "dry-run");
+  assert.deepEqual(value.remove, ["c2", "d"]);
+  assert.deepEqual(value.bringBack.map((item) => item.id), ["c"]);
+  assert.match(value.bringBack[0].reason, /^ended \d{4}-\d{2}-\d{2}; current again$/);
+  assert.deepEqual(value.changeText, ["b"]);
+  assert.deepEqual(value.waiting, { now: 2, after: 1 });
+  assert.deepEqual(value.pins, { now: ["a", "b"], after: ["a"] });
+  assert.equal(value.nothingToChange, false);
+
+  const plain = harness();
+  assert.equal(await run(["restore", snap.name, "--dir", dir], plain.io), 0);
+  const text = plain.out.join("\n");
+  assert.match(text, new RegExp(`^Restoring ${snap.name} would:`));
+  assert.match(text, /bring back +c \(ended \d{4}-\d{2}-\d{2}; current again\)/);
+  assert.match(text, /remove +c2, d \(saved after the snapshot; kept in the safety snapshot\)/);
+  assert.match(text, /change text +b$/m);
+  assert.match(text, /waiting +2 now, 1 after/);
+  assert.match(text, /pins +a, b +-> +a$/m);
+  assert.match(text, /Nothing changed\. Run again with --yes to do it\./);
+
+  assert.deepEqual(treeState(dir), before, "the preview must not write, snapshot or log anything");
+});
+
+test("restore preview says so when the snapshot matches the store", async () => {
+  const dir = join(fresh(), "store");
+  save(dir, "a");
+  const snap = createSnapshot(dir, "same");
+  const h = harness();
+  assert.equal(await run(["restore", snap.name, "--dir", dir], h.io), 0);
+  assert.match(h.out.join("\n"), /would not change any memory/);
 });

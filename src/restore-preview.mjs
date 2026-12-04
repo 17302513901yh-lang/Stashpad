@@ -1,0 +1,115 @@
+// What a restore would change, worked out without writing anything: no snapshot, no store lock and no
+// audit line. Memories are compared by id and by their opened content, never by bytes: in an encrypted
+// store every file is sealed with a fresh random IV, so the same memory differs byte for byte between
+// the store and a snapshot. Snapshot files are opened with the live store's key (a snapshot taken before
+// "stashpad encrypt" keeps a marker copy without encryption settings, so it cannot be opened as a store).
+// This module imports safety.mjs, never the other way round, because store.mjs imports safety.mjs.
+import { existsSync, lstatSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { StoreError } from "./errors.mjs";
+import { parseMemory } from "./memory-format.mjs";
+import { checkSnapshotName } from "./safety.mjs";
+import { readData } from "./vault.mjs";
+
+const isFile = (path) => existsSync(path) && lstatSync(path).isFile();
+
+function filesIn(folder, keep) {
+  if (!existsSync(folder)) return [];
+  return readdirSync(folder).filter((name) => keep(name) && isFile(join(folder, name))).sort();
+}
+
+// id -> { validTo, confirmed, text } for every memory file at the top of a folder.
+function readMemories(dir, folder) {
+  const memories = new Map();
+  for (const name of filesIn(folder, (n) => n.endsWith(".md"))) {
+    const text = readData(dir, join(folder, name));
+    const { meta, body, errors } = parseMemory(text);
+    memories.set(
+      name.slice(0, -3),
+      errors.length
+        ? { validTo: null, confirmed: null, text: text.replace(/\r\n/g, "\n").trim() }
+        : { validTo: meta.valid_to ?? null, confirmed: meta.last_confirmed_at ?? null, text: body },
+    );
+  }
+  return memories;
+}
+
+function readPinned(dir, folder) {
+  const path = join(folder, "pins.json");
+  if (!isFile(path)) return [];
+  try {
+    const data = JSON.parse(readData(dir, path));
+    return Array.isArray(data.pinned) ? data.pinned.filter((id) => typeof id === "string") : [];
+  } catch (error) {
+    if (error instanceof StoreError) throw error;
+    return [];
+  }
+}
+
+const sameList = (a, b) => a.length === b.length && a.every((id, i) => id === b[i]);
+
+// Throws the same errors as a real restore for a bad or unknown name.
+export function previewRestore(dir, name) {
+  const source = checkSnapshotName(dir, name);
+  const now = readMemories(dir, dir);
+  const after = readMemories(dir, source);
+
+  const bringBack = [];
+  const remove = [];
+  const end = [];
+  const changeText = [];
+  const confirmation = [];
+  for (const id of [...after.keys()].sort()) {
+    const was = now.get(id);
+    const will = after.get(id);
+    if (!was) {
+      bringBack.push({ id, reason: "not in the store now" });
+      continue;
+    }
+    if (was.validTo !== null && will.validTo === null) bringBack.push({ id, reason: `ended ${was.validTo}; current again` });
+    else if (was.validTo !== will.validTo) end.push({ id, validTo: will.validTo });
+    if (was.text !== will.text) changeText.push(id);
+    if (was.confirmed !== will.confirmed) confirmation.push(id);
+  }
+  for (const id of [...now.keys()].sort()) if (!after.has(id)) remove.push(id);
+
+  const pending = (folder) => filesIn(join(folder, "pending"), (n) => n.endsWith(".md")).length;
+  const handoffs = (folder) => filesIn(join(folder, "handoffs"), () => true).length;
+  const waiting = { now: pending(dir), after: pending(source) };
+  const handoffCount = { now: handoffs(dir), after: handoffs(source) };
+  const pins = { now: readPinned(dir, dir), after: readPinned(dir, source) };
+
+  return {
+    name,
+    bringBack,
+    remove,
+    end,
+    changeText,
+    confirmation,
+    waiting,
+    handoffs: handoffCount,
+    pins,
+    nothingToChange:
+      !bringBack.length && !remove.length && !end.length && !changeText.length && !confirmation.length &&
+      waiting.now === waiting.after && handoffCount.now === handoffCount.after && sameList(pins.now, pins.after),
+  };
+}
+
+export function describePreview(preview) {
+  if (preview.nothingToChange) {
+    return [`Restoring ${preview.name} would not change any memory, waiting write, handoff or pin.`];
+  }
+  const lines = [`Restoring ${preview.name} would:`];
+  const row = (label, text) => lines.push(`  ${label.padEnd(12)} ${text}`);
+  for (const item of preview.bringBack) row("bring back", `${item.id} (${item.reason})`);
+  if (preview.remove.length) row("remove", `${preview.remove.join(", ")} (saved after the snapshot; kept in the safety snapshot)`);
+  for (const item of preview.end) row("end", `${item.id} (ended ${item.validTo ?? "never"} in the snapshot)`);
+  if (preview.changeText.length) row("change text", preview.changeText.join(", "));
+  if (preview.confirmation.length) row("confirmed", `${preview.confirmation.join(", ")} (last confirmed date changes)`);
+  if (preview.waiting.now !== preview.waiting.after) row("waiting", `${preview.waiting.now} now, ${preview.waiting.after} after`);
+  if (preview.handoffs.now !== preview.handoffs.after) row("handoffs", `${preview.handoffs.now} now, ${preview.handoffs.after} after`);
+  if (!sameList(preview.pins.now, preview.pins.after)) {
+    row("pins", `${preview.pins.now.join(", ") || "none"}  ->  ${preview.pins.after.join(", ") || "none"}`);
+  }
+  return lines;
+}

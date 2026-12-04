@@ -11,6 +11,7 @@ import { aboutEntity } from "../src/entities.mjs";
 import { runDoctor } from "../src/doctor.mjs";
 import { decryptStore, encryptStore } from "../src/encrypt.mjs";
 import { createSnapshot, listSnapshots, restoreSnapshot } from "../src/safety.mjs";
+import { previewRestore } from "../src/restore-preview.mjs";
 import { archiveSource } from "../src/sources.mjs";
 import { acceptPending, readAudit, readMemory, saveMemory, searchMemories, StoreError } from "../src/store.mjs";
 
@@ -239,4 +240,25 @@ test("review 7b: a marker that lost its encryption settings is fixed by migrate 
   assert.match(runDoctor(dir).checks.find((c) => c.name === "encryption").fix, /backup/);
   migrateStore(dir);
   assert.equal(searchMemories(dir, SECRET_WORD).results[0].id, "plan");
+});
+
+test("restore preview in an encrypted store ignores bytes: unchanged memories are not listed", () => {
+  const dir = store(); // its snapshot "before" holds plain files
+  encryptStore(dir); // seals the store and that snapshot separately
+  const [old] = listSnapshots(dir);
+  assert.equal(previewRestore(dir, old).nothingToChange, true);
+
+  const sealed = createSnapshot(dir, "sealed"); // a fresh IV for every file
+  assert.equal(previewRestore(dir, sealed.name).nothingToChange, true);
+  saveMemory(dir, { id: "later", kind: "fact", text: "A later note about Quokkaville builds.", sourceType: "user", sourceRef: "t" });
+  const before = Object.fromEntries(allFiles(dir).map((file) => [file, readFileSync(file, "utf8")]));
+  for (const name of [old, sealed.name]) {
+    const preview = previewRestore(dir, name);
+    assert.deepEqual(preview.remove, ["later"], name);
+    assert.deepEqual(preview.bringBack, [], name);
+    assert.deepEqual(preview.changeText, [], name);
+    assert.equal(preview.nothingToChange, false);
+  }
+  const after = Object.fromEntries(allFiles(dir).map((file) => [file, readFileSync(file, "utf8")]));
+  assert.deepEqual(after, before, "the preview writes nothing");
 });
