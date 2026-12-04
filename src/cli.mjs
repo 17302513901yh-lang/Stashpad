@@ -25,13 +25,13 @@ import { runDoctor } from "./doctor.mjs";
 import { contractOf } from "./contract.mjs";
 import { VERSION, STORE_FORMAT } from "./version.mjs";
 import {
-  checkSnapshotName,
   createSnapshot,
   isInsideInstall,
   listSnapshots,
   migrateStore,
   restoreSnapshot,
 } from "./safety.mjs";
+import { describePreview, previewRestore } from "./restore-preview.mjs";
 import { openInBrowser, startUi } from "./ui.mjs";
 import {
   StoreError,
@@ -871,13 +871,14 @@ function cmdSnapshots(io, dir, values) {
 }
 
 function cmdRestore(io, dir, name, values) {
-  // Validate before the preview too: a wrong name must not be promised a
-  // restore that the real --yes run would refuse (#127).
-  checkSnapshotName(dir, name);
+  // The preview checks the name the same way as the real restore (#127), then compares the
+  // snapshot with the store without writing anything (#24).
   if (values.yes !== true) {
-    if (values.json) io.stdout(JSON.stringify(defuseValues({ status: "dry-run", name })));
+    const preview = previewRestore(dir, name);
+    if (values.json) io.stdout(JSON.stringify(defuseValues({ status: "dry-run", ...preview })));
     else {
-      io.stdout(`Would put snapshot ${name} back into ${dir}. The current state is snapshotted first, so this can be undone.`);
+      for (const line of describePreview(preview)) io.stdout(line);
+      io.stdout("The current state is snapshotted first, so this can be undone.");
       io.stdout("Nothing changed. Run again with --yes to do it.");
     }
     return 0;

@@ -626,7 +626,9 @@ test("the remaining write commands print one JSON object with --json (#75)", asy
   assert.equal(typeof snap.value.files, "number");
   const name = snap.value.name;
   const dry = await runJson(["restore", name, "--dir", dir]);
-  assert.deepEqual(dry.value, { status: "dry-run", name });
+  assert.equal(dry.value.status, "dry-run");
+  assert.equal(dry.value.name, name);
+  assert.equal(dry.value.nothingToChange, true);
   const restored = await runJson(["restore", name, "--dir", dir, "--yes"]);
   assert.equal(restored.value.status, "restored");
   assert.equal(restored.value.name, name);
@@ -730,14 +732,17 @@ test("restore without --yes rejects names the real run refuses (#127)", async ()
   assert.equal(await run(["restore", missing, "--dir", dir, "--yes"], noFolderYes.io), 1);
   assert.equal(noFolder.err.join("\n"), noFolderYes.err.join("\n"));
 
-  // A real snapshot still gets today's two-line preview and the dry-run JSON.
+  // A real snapshot gets the preview and the dry-run JSON.
   const good = h();
   assert.equal(await run(["restore", real, "--dir", dir], good.io), 0);
-  assert.match(good.out.join("\n"), new RegExp(`^Would put snapshot ${real} back into `));
+  assert.match(good.out.join("\n"), new RegExp(`^Restoring ${real} would not change any memory`));
   assert.match(good.out.join("\n"), /^Nothing changed\. Run again with --yes to do it\.$/m);
   const goodJson = h();
   assert.equal(await run(["restore", real, "--dir", dir, "--json"], goodJson.io), 0);
-  assert.deepEqual(JSON.parse(goodJson.out[0]), { status: "dry-run", name: real });
+  const goodValue = JSON.parse(goodJson.out[0]);
+  assert.equal(goodValue.status, "dry-run");
+  assert.equal(goodValue.name, real);
+  assert.equal(goodValue.nothingToChange, true);
 
   // Nothing in the store changed: no safety snapshot, no new audit line, memory intact.
   assert.deepEqual(await snapshotList(), before.snapshots, "no new snapshot from a refused preview");
