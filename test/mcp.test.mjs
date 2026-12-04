@@ -32,7 +32,7 @@ test("initialize names the server and echoes the protocol version", () => {
   );
   assert.equal(reply.result.serverInfo.name, "stashpad");
   assert.equal(reply.result.protocolVersion, "2025-06-18");
-  assert.deepEqual(reply.result.capabilities, { tools: {} });
+  assert.deepEqual(reply.result.capabilities, { tools: {}, resources: {}, prompts: {} });
 });
 
 test("notifications get no reply and unknown requests get an error", () => {
@@ -42,13 +42,13 @@ test("notifications get no reply and unknown requests get an error", () => {
   assert.equal(reply.id, 7);
 });
 
-test("exactly eight tools, with the names the plan defines", () => {
+test("exactly nine tools, with the names the plan defines", () => {
   const reply = handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/list" }, { dir: fresh() });
   assert.deepEqual(
     reply.result.tools.map((t) => t.name),
-    ["stashpad_search", "stashpad_get", "stashpad_recent", "stashpad_save", "stashpad_about", "stashpad_forget", "stashpad_handoff", "stashpad_feedback"],
+    ["stashpad_search", "stashpad_get", "stashpad_recent", "stashpad_save", "stashpad_about", "stashpad_forget", "stashpad_handoff", "stashpad_feedback", "stashpad_timeline"],
   );
-  assert.equal(TOOLS.length, 8);
+  assert.equal(TOOLS.length, 9);
 });
 
 test("search returns data-labelled results", () => {

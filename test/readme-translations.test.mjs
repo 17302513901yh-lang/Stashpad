@@ -57,7 +57,7 @@ test("the Simplified Chinese quick start covers all five parts", () => {
 
   // The live English quick start is deliberately not compared byte for byte:
   // editing it must not fail CI until a translation is updated.
-  assert.match(text, /client start: the server answered with 8 tools in \.\.\. ms/);
+  assert.match(text, /client start: the server answered with 9 tools in \.\.\. ms/);
   assert.match(text, /Nothing is broken\./);
   assert.match(text, /`AGENTS\.md`/);
 

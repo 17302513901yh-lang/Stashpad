@@ -257,7 +257,7 @@ export function findHookWiring({ cwd = process.cwd(), home = homedir() } = {}) {
   ];
   for (const [path, label] of files) {
     const text = readSmall(path);
-    if (text && /stashpad[^"\n]*\bhook\s+(?:session-start|prompt|pre-compact|session-end)\b/.test(text)) found.push(`hooks in ${label}`);
+    if (text && /stashpad[^"\n]*\bhook\s+(?:session-start|prompt|pre-compact|session-end|pre-tool)\b/.test(text)) found.push(`hooks in ${label}`);
   }
   return [...new Set(found)];
 }

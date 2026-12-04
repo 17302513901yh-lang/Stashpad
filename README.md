@@ -26,7 +26,7 @@ stashpad setup                  # prints the MCP settings for your agent app (ge
 stashpad doctor --client        # starts the server the way your agent app does and checks it answers
 ```
 
-Expected: `client start: the server answered with 8 tools in ... ms` and `Nothing is broken.`
+Expected: `client start: the server answered with 9 tools in ... ms` and `Nothing is broken.`
 
 Claude Code users can install the plugin instead, which also adds the hooks below: `/plugin marketplace add laaielichter/stashpad`, then `/plugin install stashpad@stashpad` (or `stashpad@reverseport` from the [ReversePort marketplace](#sister-tools)).
 
@@ -68,7 +68,7 @@ stashpad handoff leave --text "Half done: auth. Next: tests."   # a note the nex
 stashpad sync-agents AGENTS.md  # put the brief in a file agents already read (no MCP needed)
 ```
 
-With the Claude Code plugin these run as hooks: at session start and after compaction, on each prompt (each memory once per session), and before compaction and at session end (an automatic handoff with the branch and uncommitted files; a session that crashed is noticed at the next start). Pause them per project with `stashpad hooks off`; add `stashpad setup claude-code --status-line` for a status bar line. See [docs/HOOKS.md](docs/HOOKS.md). Agents: read [AGENT-GUIDE.md](AGENT-GUIDE.md).
+With the Claude Code plugin these run as hooks: at session start and after compaction, on each prompt (each memory once per session), before a file is edited (the memories anchored to that file), and before compaction and at session end (an automatic handoff with the branch and uncommitted files; a session that crashed is noticed at the next start). Pause them per project with `stashpad hooks off`; add `stashpad setup claude-code --status-line` for a status bar line. See [docs/HOOKS.md](docs/HOOKS.md). Agents: read [AGENT-GUIDE.md](AGENT-GUIDE.md).
 
 `stashpad recall` gives the same memories the prompt hook would add: matches from the project store first, then from the global store, up to three in total and never the same memory twice. `--json` adds a `stores` object that says which store each hit came from (`project` or `global`). `--global` still means "only the global store".
 
@@ -92,6 +92,8 @@ stashpad search "sqlite" --json
 stashpad save db-choice-v2 --kind decision --source-type user --source-ref "later statement" --text "We keep data in Postgres." --supersedes db-choice
 stashpad history db-choice-v2
 stashpad search database --kind decision --as-of 2026-03-01 --explain   # what was decided on that day, and why it matched
+stashpad search "nightly backup" --max-chars 2000   # each result with its best-matching line, within a character budget
+stashpad timeline --around db-choice-v2   # what happened just before and after: saved, replaced, confirmed, handoffs
 stashpad entities                  # names, tools and files the memories talk about
 stashpad about Postgres            # every memory about it, and what is mentioned with it
 stashpad confirm db-choice-v2      # still true; doctor flags agent memories nobody confirmed for 180 days
@@ -106,6 +108,16 @@ stashpad lint                      # what deserves a look; changes nothing
 ```
 
 The command line, the MCP server and the review page can run at the same time: every write takes a short lock on the store.
+
+### How search ranks
+
+Search is BM25 over the words of each memory (synonyms count half), computed per search, with no model and no index on disk. Three things are added on top, all from fixed rules:
+
+- **The matching line.** A result shows its first line as `summary`; when another line matches better it also carries that line as `snippet`, and `snippet_terms` names the matched words. `--max-chars N` (`max_chars` over MCP) keeps the results within a character budget: whole results are left out from the end, and the answer says how many.
+- **Use.** The word score is multiplied by a small factor from what the store already knows: the latest feedback (`helpful` up to +0.2, `stale` x0.8, `wrong` x0.6), how often the memory was opened by id (up to +0.1), and for agent, tool and web memories how long ago a person confirmed them (after 90 days it fades, to x0.85 after a year). A person's own memories do not fade, and a pinned memory is never lowered or pushed off the page. `--explain` shows every matched word with its weight and rarity, the word score, the factor and its reasons.
+- **A fuzzy fallback.** When no memory holds the words asked for, Stashpad looks for the store's own words that are close to them (edit distance, a shared prefix, or shared letter trigrams: `postgress`, `authentification`) and for words the store nearly always uses together with those. Such results are marked `fuzzy`, with what was asked and what was used, and the search still counts as a miss in `stashpad misses`. Recall never uses the fallback. There is no embedding search: an optional external embedding command would add a second ranking that cannot be explained term by term, so it was left out.
+
+`stashpad timeline` lists what happened, newest first, from the audit log, the handoffs and the supersede chains: `--around <id|date>` (with `--days N` each way), `--since`, `--until`, or `--days N` for the last N days; `--limit` and `--cursor` page through it.
 
 Writes from agents, tools and the web wait in review:
 
@@ -131,7 +143,7 @@ stashpad audit
 }
 ```
 
-Eight tools: `stashpad_search`, `stashpad_get`, `stashpad_recent`, `stashpad_about`, `stashpad_save`, `stashpad_forget`, `stashpad_handoff`, `stashpad_feedback`. `stashpad_save` takes optional `files` (read when a person accepts) and, for decisions, `why` and `rejected`.
+Nine tools: `stashpad_search`, `stashpad_get`, `stashpad_recent`, `stashpad_about`, `stashpad_save`, `stashpad_forget`, `stashpad_handoff`, `stashpad_feedback`, `stashpad_timeline`. `stashpad_save` takes optional `files` (read when a person accepts) and, for decisions, `why` and `rejected`. `stashpad_search` takes `max_chars`, `explain` and `cursor`; `stashpad_get` takes `ids` to read several memories in one call. More in [docs/ANY-AGENT.md](docs/ANY-AGENT.md): resources, prompts, structured answers and paging.
 
 ## Check it, import into it
 

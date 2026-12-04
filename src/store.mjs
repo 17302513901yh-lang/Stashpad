@@ -26,7 +26,7 @@ import {
   renderScalar,
   validateMemory,
 } from "./memory-format.mjs";
-import { bm25Rank, keyTerms } from "./search.mjs";
+import { bm25Rank, contentTerms as keyTerms } from "./search.mjs";
 import { synonymMapFor } from "./synonyms.mjs";
 import { applyTemporalInvalidation } from "../third_party/graphiti/temporal.mjs";
 import { MAX_REASON_CHARS, MAX_REF_CHARS, MAX_TEXT_CHARS, MAX_WAITING, capText, findHiddenCharacters, findInstructionLikeText, findSecrets } from "./security.mjs";
@@ -850,16 +850,9 @@ function filterEntries(entries, { includeEnded = false, today = todayIso(), kind
 // Ranks memories against the query. total is how many memories were searched.
 export function searchMemories(dir, query, options = {}) {
   const { limit = 10, explain = false } = options;
-  const { entries, skipped } = readAll(dir);
-  const searched = filterEntries(entries, options);
-  const docs = searched.map((entry) => ({
-    id: entry.id,
-    text: `${entry.id.replace(/-/g, " ")} ${entry.body}`,
-  }));
+  const { searched, ranked, skipped } = searchEntries(dir, query, options);
   const byId = new Map(searched.map((entry) => [entry.id, entry]));
-
-  const ranked = bm25Rank(docs, query, { synonyms: synonymMapFor(dir) }).slice(0, limit);
-  const results = ranked.map((hit) => ({
+  const results = ranked.slice(0, limit).map((hit) => ({
     ...summarize(byId.get(hit.id)),
     score: Math.round(hit.score * 100) / 100,
     ...(explain ? { matched: hit.matched, source_type: byId.get(hit.id).meta.source_type } : {}),
@@ -870,6 +863,21 @@ export function searchMemories(dir, query, options = {}) {
 // Public write functions: each runs while holding the store lock.
 export const saveMemory = (dir, input, today) => withStoreLock(dir, () => (keyFor(dir), saveMemoryUnlocked(dir, input, today)));
 export const saveMany = (dir, inputs, today) => withStoreLock(dir, () => (keyFor(dir), saveManyUnlocked(dir, inputs, today)));
+// The search before it is cut and summarized: the memories searched, what BM25 read of each and the
+// whole ranking. rank.mjs builds snippets, the use prior and the fuzzy fallback on it.
+export function searchEntries(dir, query, options = {}) {
+  const { entries, skipped } = readAll(dir);
+  const searched = filterEntries(entries, options);
+  const docs = searched.map((entry) => ({
+    id: entry.id,
+    text: `${entry.id.replace(/-/g, " ")} ${entry.body}`,
+  }));
+  const synonyms = synonymMapFor(dir);
+  return { searched, docs, synonyms, ranked: bm25Rank(docs, query, { synonyms }), skipped };
+}
+
+export const summarizeEntry = summarize;
+
 export const queueForget = (dir, ...args) => withStoreLock(dir, () => (keyFor(dir), queueForgetUnlocked(dir, ...args)));
 export const acceptPending = (dir, ...args) => withStoreLock(dir, () => (keyFor(dir), acceptPendingUnlocked(dir, ...args)));
 export const confirmMemory = (dir, ...args) => withStoreLock(dir, () => (keyFor(dir), confirmMemoryUnlocked(dir, ...args)));

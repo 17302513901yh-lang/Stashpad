@@ -3,12 +3,21 @@
 Stashpad does not depend on one model or one company. There are three ways in; use whichever your agent supports. They all read and write the same plain files.
 
 1. **Plain commands.** Any agent that can run a shell command can use `stashpad search`, `stashpad save`, `stashpad brief` and `stashpad handover`. See `AGENT-GUIDE.md`.
-2. **MCP (open standard).** Any MCP client can start `stashpad mcp` over stdio and gets eight tools. Run `stashpad setup` (or `stashpad setup opencode`, `codex`, `vscode`, `claude-code`) to print the settings. Stashpad prints them and never edits your client's files.
+2. **MCP (open standard).** Any MCP client can start `stashpad mcp` over stdio and gets nine tools. Run `stashpad setup` (or `stashpad setup opencode`, `codex`, `vscode`, `claude-code`) to print the settings. Stashpad prints them and never edits your client's files.
 3. **A file the agent already reads.** `stashpad sync-agents AGENTS.md` puts a short brief between markers in `AGENTS.md`, which many agents read at the start. Run it again to refresh. Text outside the markers is not touched. That file then holds copies of your memories, so do not commit it if they are private.
+
+## More than tools over MCP
+
+For clients that have no hooks, the same server also offers the brief and recall the MCP way:
+
+- **Resources.** `resources/list` names `stashpad://brief` (the session brief), `stashpad://handoff` (previews of the open handoffs; reading it never takes one) and one `stashpad://memory/<id>` per current memory, 50 per page with `nextCursor`. `resources/read` returns them as labelled, defused data, like every tool answer. There are no subscriptions.
+- **Prompts.** `recall` (optional argument `request`) gives the brief plus the memories that clearly match the request; `handover` (optional `note`) asks the agent to leave a handoff with `stashpad_handoff`. Clients show them as slash commands.
+- **Structured answers.** For a client that asks for protocol version 2025-06-18 or later, the tools that answer with JSON (`stashpad_search`, `stashpad_get`, `stashpad_recent`, `stashpad_about`, `stashpad_feedback`, `stashpad_timeline`) declare an `outputSchema` and return the same object as `structuredContent` next to the text. Older clients get the text only.
+- **Paging.** `stashpad_search`, `stashpad_recent` and `stashpad_timeline` return `next_cursor` when more remains; send it back as `cursor` with the same arguments. A cursor used with other arguments is refused.
 
 ## Claude Code (optional extra)
 
-The repository is also a Claude Code plugin: hooks that print the brief at the start and after compaction, add matching memories to each prompt (once per session) and leave a handoff before compaction and at session end (see `docs/HOOKS.md`), the MCP server, a skill and two commands (`/memory`, `/handover`). It is a thin layer over the commands above; nothing in the core needs it.
+The repository is also a Claude Code plugin: hooks that print the brief at the start and after compaction, add matching memories to each prompt (once per session), add the memories anchored to a file before it is edited and leave a handoff before compaction and at session end (see `docs/HOOKS.md`), the MCP server, a skill and two commands (`/memory`, `/handover`). It is a thin layer over the commands above; nothing in the core needs it.
 
 ## Why the contract is frozen
 
