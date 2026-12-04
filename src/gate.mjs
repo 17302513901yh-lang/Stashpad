@@ -1,7 +1,7 @@
 // The gatekeeper: checks for memories an agent, tool or web page proposes. Auto-capture tends to
 // fill a store with near-copies and empty notes, which buries the useful ones. Memories a person
 // writes themselves are never blocked here.
-import { keyTerms } from "./search.mjs";
+import { contentTerms as keyTerms } from "./search.mjs";
 
 export const MIN_WORDS = 3;
 export const DUPLICATE_SIMILARITY = 0.8;

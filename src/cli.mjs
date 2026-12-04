@@ -18,6 +18,9 @@ import { checkClientLaunch, checkPathNode } from "./clientcheck.mjs";
 import { HOOK_EVENTS, parseEvent, runHook } from "./hooks.mjs";
 import { pinMemory, readPins, unpinMemory } from "./pins.mjs";
 import { recallBoth } from "./recall.mjs";
+import { rankedSearch } from "./rank.mjs";
+import { timeline } from "./timeline.mjs";
+import { decodeCursor, encodeCursor } from "./paging.mjs";
 import { globalStore, locateStore } from "./locate.mjs";
 import { addSynonyms, logMiss, missReport } from "./misses.mjs";
 import { MAX_GROUP_SIZE } from "./synonyms.mjs";
@@ -47,7 +50,6 @@ import {
   readMemory,
   rejectPending,
   saveMemory,
-  searchMemories,
   todayIso,
   isCurrent,
 } from "./store.mjs";
@@ -67,7 +69,7 @@ export const USAGE = `Usage:
   stashpad get <id> [--json]
   stashpad history <id> [--json]
   stashpad list [--all] [filters] [--json]
-  stashpad search <words...> [--limit N] [--all] [filters] [--explain] [--json]
+  stashpad search <words...> [--limit N] [--max-chars N] [--all] [filters] [--explain] [--json]
       filters: --kind decision,preference  --source-type user,agent  --as-of YYYY-MM-DD (what was valid that day)
                --since YYYY-MM-DD  --until YYYY-MM-DD (on valid_from)
   stashpad entities [--limit N] [--json]  names, tools and files the memories talk about, most mentioned first
@@ -78,8 +80,8 @@ export const USAGE = `Usage:
   stashpad duplicates [--json]         pairs of current memories that say almost the same
   stashpad merge <keep-id> <other-id...>   keep one, end the others (a person only; nothing is deleted)
   stashpad pin <id> | unpin <id> | pins   pin the few rules every session must see (a person only; at most 12)
-  stashpad recall <words...> [--json]     the memories that clearly match a request (what the prompt hook adds)
-  stashpad hook <session-start|prompt|pre-compact|session-end>   for agent hooks: reads the event JSON on stdin, never fails
+  stashpad recall <words...> [--explain] [--json]   the memories that clearly match a request (what the prompt hook adds)
+  stashpad hook <session-start|prompt|pre-compact|session-end|pre-tool>   for agent hooks: reads the event JSON on stdin, never fails
   stashpad hooks [off|on] [--json]        pause or resume the hooks for this project (kept outside the repository)
   stashpad status-line                    one line for an agent app's status bar: memories, waiting reviews, open handoff
   stashpad confirm <id>                   say a memory is still true (updates last_confirmed_at, re-anchors its files)
@@ -94,7 +96,7 @@ export const USAGE = `Usage:
   stashpad import <file> [--format jsonl|text] [--source-ref "<source>"]   queue memories from an export
   stashpad export [--format jsonl|markdown] [--all] [--out <file>]   export memories (current only; --all adds ended ones)
   stashpad eval [--json]       run the fixed checks and baselines in a temporary store
-  stashpad mcp                 serve the eight agent tools over stdio (for MCP clients)
+  stashpad mcp                 serve the nine agent tools over stdio (for MCP clients)
   stashpad ui [--port N] [--open]   review waiting memories in a page on this computer (Ctrl+C stops it)
   stashpad setup [generic|claude-code|vscode|codex|opencode|agents-md|gemini|cline]   print the settings that connect an agent to Stashpad
   stashpad setup claude-code --status-line   print the Claude Code status line setting
@@ -117,6 +119,7 @@ export const USAGE = `Usage:
   stashpad restore <snapshot> [--yes]  put a snapshot back (without --yes it only shows what would happen)
   stashpad migrate [--dry-run]         bring the store to the current format (snapshot first)
   stashpad contract [--json]           show the agent tool contract and its hash
+  stashpad timeline [--around <id|YYYY-MM-DD>] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--days N] [--limit N] [--cursor <c>] [--json]   what happened, newest first: changes, handoffs, replaced memories
   stashpad --version                   show the version
 
 Notes:
@@ -134,6 +137,8 @@ Options:
   --out <file>        write the export to a file instead of the screen (refuses to overwrite)
   --reason "<why>"    why a waiting memory was rejected (kept in the audit log)
   --limit N           maximum results for search (default 10) or audit (default 50)
+  --max-chars N       brief: the size of the brief; search: a character budget for the results (whole results are left out first)
+  --explain           search, recall: per memory the matched words with their weight, and what use did to the ranking
   --all               include memories that have ended
   --json              print machine-readable output
   --label <name>      name part of a snapshot
@@ -189,6 +194,9 @@ const OPTIONS = {
   today: { type: "boolean" },
   clear: { type: "boolean" },
   yes: { type: "boolean" },
+  around: { type: "string" },
+  days: { type: "string" },
+  cursor: { type: "string" },
   version: { type: "boolean", short: "v" },
   help: { type: "boolean", short: "h" },
 };
@@ -237,6 +245,7 @@ export const COMMANDS = [
   "feedback", "lint", "sync-agents", "encrypt", "decrypt", "snapshot",
   "snapshots", "restore", "migrate", "contract", "mcp", "review", "accept",
   "reject", "export", "ui", "audit", "history", "list",
+  "timeline",
 ];
 
 // One entry of help per command: the exact lines for it in USAGE above.
@@ -246,7 +255,7 @@ export const COMMANDS = [
 // below appears verbatim in USAGE, so the two cannot drift apart.
 export const COMMAND_HELP = {
   search: [
-    "  stashpad search <words...> [--limit N] [--all] [filters] [--explain] [--json]",
+    "  stashpad search <words...> [--limit N] [--max-chars N] [--all] [filters] [--explain] [--json]",
     "      filters: --kind decision,preference  --source-type user,agent  --as-of YYYY-MM-DD (what was valid that day)",
     "               --since YYYY-MM-DD  --until YYYY-MM-DD (on valid_from)",
   ],
@@ -268,8 +277,8 @@ export const COMMAND_HELP = {
   pin: ["  stashpad pin <id> | unpin <id> | pins   pin the few rules every session must see (a person only; at most 12)"],
   unpin: ["  stashpad pin <id> | unpin <id> | pins   pin the few rules every session must see (a person only; at most 12)"],
   pins: ["  stashpad pin <id> | unpin <id> | pins   pin the few rules every session must see (a person only; at most 12)"],
-  recall: ["  stashpad recall <words...> [--json]     the memories that clearly match a request (what the prompt hook adds)"],
-  hook: ["  stashpad hook <session-start|prompt|pre-compact|session-end>   for agent hooks: reads the event JSON on stdin, never fails"],
+  recall: ["  stashpad recall <words...> [--explain] [--json]   the memories that clearly match a request (what the prompt hook adds)"],
+  hook: ["  stashpad hook <session-start|prompt|pre-compact|session-end|pre-tool>   for agent hooks: reads the event JSON on stdin, never fails"],
   hooks: ["  stashpad hooks [off|on] [--json]        pause or resume the hooks for this project (kept outside the repository)"],
   "status-line": ["  stashpad status-line                    one line for an agent app's status bar: memories, waiting reviews, open handoff"],
   confirm: ["  stashpad confirm <id>                   say a memory is still true (updates last_confirmed_at, re-anchors its files)"],
@@ -306,7 +315,7 @@ export const COMMAND_HELP = {
   restore: ["  stashpad restore <snapshot> [--yes]  put a snapshot back (without --yes it only shows what would happen)"],
   migrate: ["  stashpad migrate [--dry-run]         bring the store to the current format (snapshot first)"],
   contract: ["  stashpad contract [--json]           show the agent tool contract and its hash"],
-  mcp: ["  stashpad mcp                 serve the eight agent tools over stdio (for MCP clients)"],
+  mcp: ["  stashpad mcp                 serve the nine agent tools over stdio (for MCP clients)"],
   review: ["  stashpad review [--json]"],
   accept: ["  stashpad accept <id>"],
   reject: ["  stashpad reject <id> [--reason \"<why>\"]"],
@@ -315,6 +324,7 @@ export const COMMAND_HELP = {
   audit: ["  stashpad audit [<id>] [--limit N] [--json]"],
   history: ["  stashpad history <id> [--json]"],
   list: ["  stashpad list [--all] [filters] [--json]"],
+  timeline: ["  stashpad timeline [--around <id|YYYY-MM-DD>] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--days N] [--limit N] [--cursor <c>] [--json]   what happened, newest first: changes, handoffs, replaced memories"],
 };
 
 // Levenshtein distance, no dependencies. A word this short is only a typo of
@@ -734,17 +744,27 @@ function cmdSearch(io, dir, query, values) {
   const badFilter = checkFilterValues(io, values);
   if (badFilter !== null) return badFilter;
 
-  const { total, results, skipped } = searchMemories(dir, text, {
+  let maxChars = null;
+  if (values["max-chars"] !== undefined) {
+    maxChars = Number(values["max-chars"]);
+    if (!isDigitsOnly(values["max-chars"]) || !Number.isInteger(maxChars) || maxChars < 200 || maxChars > 100000) {
+      return usageError(io, "--max-chars must be a whole number from 200 to 100000");
+    }
+  }
+
+  const { total, results, skipped, omitted, fuzzy } = rankedSearch(dir, text, {
     ...filtersFrom(values),
     limit,
+    maxChars,
     explain: values.explain === true,
   });
   for (const item of skipped) {
     io.stderr(`skipped ${item.file}: ${item.reason}`);
   }
 
-  if (results.length === 0) logMiss(dir, text);
-  else logShown(dir, { event: "cli search", ids: results.map((r) => r.id), chars: JSON.stringify(results).length });
+  // A fuzzy answer is still a miss for the words asked: the log keeps it, so a synonym can fix it.
+  if (results.length === 0 || fuzzy) logMiss(dir, text);
+  if (results.length > 0) logShown(dir, { event: "cli search", ids: results.map((r) => r.id), chars: JSON.stringify(results).length });
   if (values.json) {
     io.stdout(JSON.stringify(defuseValues(results)));
     return 0;
@@ -753,10 +773,44 @@ function cmdSearch(io, dir, query, values) {
     io.stdout(`No match for "${text}" among ${total} searched memories. Try other words, or run "stashpad list".`);
     return 0;
   }
+  if (fuzzy) {
+    io.stdout(defuse(`No memory holds these words. Close matches (fuzzy), using: ${fuzzy.corrections.map((c) => `${c.used} for ${c.asked}${c.via === "close spelling" ? "" : ` (${c.via})`}`).join(", ")}`));
+  }
   for (const row of results) {
     io.stdout(`${row.score}  ${row.id}  ${row.kind}  ${defuse(row.summary)}`);
-    if (row.matched) io.stdout(`      matched: ${row.matched.join(", ")}  source: ${row.source_type}  valid ${row.valid_from} to ${row.valid_to ?? "now"}`);
+    if (row.snippet) io.stdout(`      line: ${defuse(row.snippet)}`);
+    if (row.matched) {
+      io.stdout(`      matched: ${row.matched.join(", ")}  source: ${row.source_type}  valid ${row.valid_from} to ${row.valid_to ?? "now"}`);
+      io.stdout(`      weights: ${row.terms.map((t) => `${t.term} ${t.score} (rarity ${t.rarity}${t.kind === "exact" ? "" : `, ${t.kind}`})`).join(", ")}  words ${row.word_score} x use ${row.prior.factor}${row.prior.reasons.length ? ` (${row.prior.reasons.join("; ")})` : ""}`);
+    }
   }
+  if (omitted > 0) io.stdout(`${omitted} more left out to stay within ${maxChars} characters.`);
+  return 0;
+}
+
+// What happened, newest first. --cursor takes the next_cursor of the page before.
+function cmdTimeline(io, dir, values) {
+  for (const name of ["limit", "days"]) {
+    if (values[name] !== undefined && !isDigitsOnly(values[name])) return usageError(io, `--${name} must be a whole number`);
+  }
+  const query = { around: values.around ?? null, since: values.since ?? null, until: values.until ?? null, days: values.days ?? null, limit: values.limit ?? null };
+  const offset = decodeCursor(values.cursor, query);
+  const result = timeline(dir, { ...query, offset });
+  const next = result.more ? encodeCursor(offset + result.events.length, query) : null;
+  if (values.json) {
+    io.stdout(JSON.stringify(defuseValues({ label: DATA_LABEL, ...result, ...(next ? { next_cursor: next } : {}) })));
+    return 0;
+  }
+  if (result.events.length === 0) {
+    io.stdout("Nothing happened in that time.");
+    return 0;
+  }
+  for (const e of result.events) {
+    const about = e.summary ?? e.preview ?? e.reason ?? "";
+    const link = e.superseded_by ? ` -> ${e.superseded_by}` : e.supersedes ? ` (replaces ${e.supersedes})` : e.target ? ` -> ${e.target}` : "";
+    io.stdout(defuse(`${e.at.slice(0, 16).replace("T", " ")}  ${e.anchor ? "*" : " "} ${e.type}  ${e.id}${link}${about ? `  ${about}` : ""}`));
+  }
+  if (next) io.stdout(`${result.total - offset - result.events.length} older; next page: --cursor ${next}`);
   return 0;
 }
 
@@ -1070,7 +1124,7 @@ function cmdLint(io, dir, values) {
 // Options that take a number. Node's parseArgs refuses `--limit -1` as an
 // ambiguous value before our range check can run, so a value that looks like a
 // negative number is joined to its option (`--limit=-1`) and checked as usual.
-const NUMBER_OPTIONS = new Set(["limit", "port", "max-chars", "expires-days"]);
+const NUMBER_OPTIONS = new Set(["limit", "port", "max-chars", "expires-days", "days"]);
 
 function joinNegativeNumbers(argv) {
   const out = [];
@@ -1246,11 +1300,20 @@ export async function run(argv, io = defaultIo()) {
         // (#48). `--global` keeps its meaning: only the global store, no project one.
         const candidate = values.global ? null : globalStore(io.env);
         const globalDir = candidate && existsSync(candidate) && resolve(candidate) !== resolve(dir) ? candidate : null;
-        const result = recallBoth(dir, words, { cwd: io.cwd, globalDir });
+        const result = recallBoth(dir, words, { cwd: io.cwd, globalDir, explain: values.explain === true });
         const out = values.json
-          ? JSON.stringify(defuseValues({ text: result.text, hits: result.hits, stores: result.stores }))
+          ? JSON.stringify(defuseValues({ text: result.text, hits: result.hits, stores: result.stores, ...(result.explain ? { explain: result.explain } : {}) }))
           : result.text ? fence(result.text) : "No clear match.";
         io.stdout(out);
+        // --explain: per candidate the words it shares with the request, what each counts for, what
+        // use did to its rank, and why it was or was not recalled.
+        if (result.explain && !values.json) {
+          if (result.explain.length === 0) io.stdout("No memory shares a word with this request.");
+          for (const row of result.explain) {
+            io.stdout(defuse(`${row.recalled ? "recalled" : "not recalled"}  ${row.id}  (${row.store}, ${row.kind})  ${row.reason}`));
+            io.stdout(defuse(`      words: ${row.terms.filter((t) => t.kind !== "ignored").map((t) => `${t.term} ${t.weight}${t.kind === "exact" ? "" : ` (${t.kind})`}`).join(", ") || "none that count"}  sum ${row.rarity}  rank ${row.word_score} x use ${row.prior.factor}${row.prior.reasons.length ? ` (${row.prior.reasons.join("; ")})` : ""}`));
+          }
+        }
         if (result.local.hits.length) logShown(dir, { event: "cli recall", ids: result.local.hits, chars: out.length });
         if (globalDir && result.wide.hits.length) logShown(globalDir, { event: "cli recall", ids: result.wide.hits, chars: out.length });
         return 0;
@@ -1397,6 +1460,8 @@ export async function run(argv, io = defaultIo()) {
         return cmdHistory(io, dir, id, values);
       case "list":
         return cmdList(io, dir, values);
+      case "timeline":
+        return cmdTimeline(io, dir, values);
       default: {
         const close = closestCommand(command);
         const hint = close ? ` Did you mean "${close}"?` : "";

@@ -1,6 +1,7 @@
 // Commands that agent apps run as hooks. They read the app's event as JSON on standard input, never
 // fail the agent (errors go to standard error, the exit code stays 0) and stay small and fast.
-// Claude Code events: SessionStart (also after /compact), UserPromptSubmit, PreCompact, SessionEnd.
+// Claude Code events: SessionStart (also after /compact), UserPromptSubmit, PreCompact, SessionEnd,
+// and PreToolUse for the tools that change a file (Edit, Write, ...).
 // Other agents can call the same commands from their own hooks or scripts.
 import { existsSync, openSync, readSync, closeSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -9,6 +10,7 @@ import { gitRoot } from "./locate.mjs";
 import { buildBrief, DEFAULT_BRIEF_CHARS } from "./brief.mjs";
 import { createHandoff, validBranch } from "./handoff.mjs";
 import { recallBoth } from "./recall.mjs";
+import { recallForFile } from "./pathrecall.mjs";
 import { readPins } from "./pins.mjs";
 import { fence, redactSecrets } from "./security.mjs";
 import { givenIds, listSessions, sessionKey, updateSession } from "./sessions.mjs";
@@ -17,7 +19,9 @@ import { logShown } from "./shown.mjs";
 import { existsSync as exists } from "node:fs";
 import { resolve } from "node:path";
 
-export const HOOK_EVENTS = ["session-start", "prompt", "pre-compact", "session-end"];
+export const HOOK_EVENTS = ["session-start", "prompt", "pre-compact", "session-end", "pre-tool"];
+// Tools that change one file, named by the path in their input (Claude Code's names).
+export const FILE_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 const TAIL_BYTES = 2 * 1024 * 1024;
 
 export function parseEvent(raw) {
@@ -321,6 +325,24 @@ export function runHook(dir, event, input = {}, { maxChars = DEFAULT_BRIEF_CHARS
           // a refused note (for example one over the size limit) must not break the agent
         }
         return "";
+      }
+      case "pre-tool": {
+        // Before a file is changed: the memories anchored to that file, each once per session.
+        // Without a session id nothing could be remembered and every edit would repeat them, so
+        // nothing is given. The answer is the hook's JSON form: plain output of this event does not
+        // reach the model. No permission decision is made; the tool call goes on as it would.
+        if (typeof input.tool_name === "string" && !FILE_TOOLS.includes(input.tool_name)) return "";
+        const file = input.tool_input?.file_path ?? input.tool_input?.notebook_path;
+        if (typeof file !== "string" || !sessionKey(input.session_id)) return "";
+        const found = recallForFile(dir, file, { cwd, exclude: [...readPins(dir), ...safeGiven(dir, input)] });
+        if (found.hits.length === 0) return "";
+        note(dir, input, (s) => {
+          s.given = [...s.given, ...found.hits];
+          remember(s, input);
+        });
+        const context = fence(found.text);
+        logShown(dir, { event: "pre-tool", ids: found.hits, chars: context.length, session: input.session_id });
+        return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: context } });
       }
       default:
         return "";

@@ -8,15 +8,16 @@ and a person decides what is kept. Read this once, then use the table below.
 | You want to | Use | What happens |
 |---|---|---|
 | everything about one thing (name, tool, file) | `stashpad_about` | memories that mention it, and related things |
-| find earlier facts | `stashpad_search` | ranked, current memories with ids; optional `kind` and `as_of` (what was valid on a date) |
-| read one memory | `stashpad_get` | text, source, dates, trust |
-| see what is new | `stashpad_recent` | current memories, newest first |
+| find earlier facts | `stashpad_search` | ranked, current memories with ids and the matching line; optional `kind`, `as_of` (what was valid on a date), `max_chars`, `explain`, `cursor`; `fuzzy: true` marks a guess on close words |
+| read one memory, or several | `stashpad_get` | text, source, dates, trust; `ids` reads up to 20 in one call |
+| see what is new | `stashpad_recent` | current memories, newest first; `cursor` for the next page |
 | keep a new fact | `stashpad_save` | queued for a person to accept; name the files it is about in `files` |
 | keep a decision and why | `stashpad_save` with `kind: decision`, `why`, `rejected` | the choice, why and what lost, in a fixed layout |
 | end a wrong fact | `stashpad_forget` | queued for a person; nothing is deleted |
 | pick up where the last session stopped | `stashpad_handoff` action `claim` | the note is yours; no other session gets it |
 | leave a note for the next session | `stashpad_handoff` action `leave` | read once; a person's notes go first |
 | say a memory helped, is stale or is wrong | `stashpad_feedback` | wrong also asks for it to end |
+| see what happened and when | `stashpad_timeline` | changes, handoffs and replaced memories, newest first; `around` a memory id or a date |
 
 If your client does not run MCP, use the CLI. The commands are:
 `search`, `get`, `save`, `decide`, `forget`, `history`, `review`, `accept`, `reject`, `audit`.

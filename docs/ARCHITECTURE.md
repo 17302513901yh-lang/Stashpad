@@ -5,7 +5,7 @@ Stashpad is a Node 20 package with no dependencies. One entry point (`bin/stashp
 ```mermaid
 graph LR
   bin["bin/stashpad.mjs"] --> cli["cli.mjs"]
-  cli --> mcp["mcp.mjs (8 tools, stdio)"]
+  cli --> mcp["mcp.mjs (9 tools, stdio)"]
   cli --> ui["ui.mjs (local review page)"]
   cli --> brief["brief.mjs"]
   cli --> doctor["doctor.mjs"]
@@ -17,8 +17,15 @@ graph LR
   cli --> misses["misses.mjs"]
   hooks --> recall
   hooks --> pins
-  recall --> search
   mcp --> misses
+  mcp --> extras["mcp-extras.mjs (resources, prompts)"]
+  mcp --> rank["rank.mjs (prior, snippets, fuzzy)"]
+  mcp --> timeline["timeline.mjs"]
+  cli --> rank
+  cli --> timeline
+  recall --> rank
+  rank --> store
+  hooks --> pathrecall["pathrecall.mjs"]
   mcp --> store["store.mjs"]
   ui --> store
   brief --> store
@@ -68,6 +75,12 @@ graph LR
 | `git.mjs` | The little Stashpad asks git: the branch, and which files are not committed. |
 | `sessions.mjs`, `shown.mjs` | Per-session hook state; what Stashpad already put in front of an agent. |
 | `setup.mjs`, `statusline.mjs` | The settings that connect an agent client; the one-line status bar for an agent app. |
+| `rank.mjs`, `prior.mjs` | Search as the command line and the tools give it: BM25, then a small ranking prior from use (feedback, opened by id, last confirmed); pins are never lowered. |
+| `snippet.mjs`, `fuzzy.mjs` | The best-matching line per result and the character budget; the fallback for when the words find nothing (close spellings by edit distance and trigrams, plus words the store uses together). |
+| `stopwords.mjs` | English and Dutch function words (never key terms) and generic request words (count for a quarter in recall). |
+| `timeline.mjs`, `paging.mjs` | What happened, newest first, from the audit log, the handoffs and the supersede chains; cursors for the list-like tools. |
+| `mcp-extras.mjs` | MCP resources (`stashpad://brief`, `stashpad://handoff`, `stashpad://memory/<id>`), the prompts `recall` and `handover`, and the output schemas of the tools. |
+| `pathrecall.mjs` | The memories anchored to the file an agent is about to edit (the `pre-tool` hook). |
 
 ## A store folder
 
