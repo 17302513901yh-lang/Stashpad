@@ -600,7 +600,7 @@ function cmdImport(io, dir, file, values) {
   // A full backup goes back as it was, not through the review queue (docs/BACKUP.md).
   if (values.restore) return cmdImportRestore(io, dir, file, values);
   const format = values.format ?? (file.endsWith(".jsonl") ? "jsonl" : "text");
-  if (!["jsonl", "text"].includes(format)) return usageError(io, "import --format must be jsonl or text");
+  if (!["jsonl", "text"].includes(format)) return usageError(io, `import --format must be jsonl or text, not "${format}".`);
   const content = readFileSync(file, "utf8");
   const { queued, skipped, total, queue_full: queueFull } = importMemories(dir, content, {
     format,
@@ -677,7 +677,7 @@ function cmdExport(io, dir, values) {
   if (isMoreExportFormat(values.format)) return cmdExportMore(io, dir, values, usageError);
   if (encryptionOf(dir) !== null) io.stderr("note: this store is encrypted; the export is plain text. Keep it somewhere safe.");
   const format = values.format ?? "jsonl";
-  if (!["jsonl", "markdown"].includes(format)) return usageError(io, "export --format must be jsonl or markdown");
+  if (!["jsonl", "markdown"].includes(format)) return usageError(io, `export --format must be jsonl or markdown, not "${format}".`);
   const exporter = format === "markdown" ? exportMarkdown : exportMemories;
   const { text, count, skipped } = exporter(dir, { includeEnded: values.all === true });
   for (const item of skipped) io.stderr(`skipped ${item.file}: ${item.reason}`);
