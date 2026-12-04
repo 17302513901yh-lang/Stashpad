@@ -1,6 +1,6 @@
 // MCP server for Stashpad over stdio (newline-delimited JSON-RPC). No dependencies.
 // Agents get the following tools. Anything an agent writes waits for a person to accept it.
-import { DATA_LABEL, defuseValues, findInstructionLikeText } from "./security.mjs";
+import { DATA_LABEL, MAX_TEXT_CHARS, defuseValues, findInstructionLikeText } from "./security.mjs";
 import { parseMemory } from "./memory-format.mjs";
 import { VERSION } from "./version.mjs";
 import { aboutEntity } from "./entities.mjs";
@@ -19,7 +19,9 @@ import { checkAnchors, checkRequested, refuseGlobalAnchors, requestAnchors } fro
 import { logShown } from "./shown.mjs";
 import { decisionBody } from "./decisions.mjs";
 
-const PROTOCOL_VERSION = "2024-11-05";
+// Protocol versions this server speaks, newest first. A client that asks for one of them gets it;
+// any other request is answered with the newest, and the client decides whether it can go on.
+export const PROTOCOL_VERSIONS = ["2025-06-18", "2024-11-05"];
 const SERVER_INFO = { name: "stashpad", version: VERSION };
 const KINDS = ["fact", "preference", "decision", "task"];
 
@@ -165,8 +167,39 @@ function requireArgs(name, args, names) {
   }
 }
 
+// Checks the arguments of a call before a tool reads them: only names the tool declares, and no
+// text longer than a memory may be. A wrong name is refused with the valid ones, so a typo such as
+// "source" for "source_ref" is not silently dropped; the length limit keeps one huge value from
+// keeping the server busy.
+const MAX_ARRAY_ITEMS = 50;
+function checkArguments(tool, args) {
+  if (typeof args !== "object" || args === null || Array.isArray(args)) {
+    throw new StoreError(`${tool.name}: arguments must be a JSON object.`);
+  }
+  const valid = Object.keys(tool.inputSchema.properties ?? {});
+  const unknown = Object.keys(args).filter((key) => !valid.includes(key));
+  if (unknown.length > 0) {
+    throw new StoreError(
+      `${tool.name} does not take ${unknown.slice(0, 5).map((key) => JSON.stringify(key.slice(0, 40))).join(", ")}. Valid arguments: ${valid.join(", ")}.`,
+    );
+  }
+  const tooLong = (key, value) => {
+    if (typeof value === "string" && value.length > MAX_TEXT_CHARS) {
+      throw new StoreError(`${tool.name}: ${key} is ${value.length} characters; the limit is ${MAX_TEXT_CHARS}. Make it shorter.`);
+    }
+  };
+  for (const [key, value] of Object.entries(args)) {
+    if (Array.isArray(value)) {
+      if (value.length > MAX_ARRAY_ITEMS) throw new StoreError(`${tool.name}: ${key} holds ${value.length} items; the limit is ${MAX_ARRAY_ITEMS}.`);
+      for (const item of value) tooLong(key, item);
+    } else tooLong(key, value);
+  }
+}
+
 function callTool(name, args, dir) {
   try {
+    const tool = TOOLS.find((t) => t.name === name);
+    if (tool) checkArguments(tool, args);
     switch (name) {
       case "stashpad_search": {
         requireArgs(name, args, ["query"]);
@@ -281,14 +314,21 @@ export function handleMessage(message, { dir }) {
     return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request: expected a JSON object" } };
   }
   const { id, method, params } = message;
-  const isRequest = id !== undefined;
+  // A message without an id is a notification: it is never answered and never runs a tool, so a
+  // client cannot have a write happen without getting the result. Only "notifications/..." are
+  // meant to come this way.
+  if (id === undefined) return null;
+  if (typeof id !== "string" && typeof id !== "number") {
+    return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request: id must be a string or a number" } };
+  }
+  const isRequest = true;
   const reply = (result) => ({ jsonrpc: "2.0", id, result });
   const fail = (code, text) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message: text } });
 
   switch (method) {
     case "initialize":
       return reply({
-        protocolVersion: params?.protocolVersion ?? PROTOCOL_VERSION,
+        protocolVersion: PROTOCOL_VERSIONS.includes(params?.protocolVersion) ? params.protocolVersion : PROTOCOL_VERSIONS[0],
         capabilities: { tools: {} },
         serverInfo: SERVER_INFO,
       });

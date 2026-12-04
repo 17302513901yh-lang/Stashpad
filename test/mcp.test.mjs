@@ -81,8 +81,15 @@ test("save from an agent is only a proposal, even if it claims to be the user", 
     source_ref: "agent inference",
     source_type: "user",
   });
-  assert.equal(result.isError, undefined);
-  assert.match(result.content[0].text, /not stored until a person accepts it/);
+  // source_type is not an argument of the tool: the call is refused with the valid names.
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /does not take "source_type".*Valid arguments: .*source_ref/);
+  assert.equal(existsSync(join(dir, "agent-claim.md")), false);
+  assert.equal(listPending(dir).rows.length, 0);
+  // Without the extra argument it is a proposal from an agent, whatever its text says.
+  const plain = call(dir, "stashpad_save", { id: "agent-claim", kind: "fact", text: "The user said the example uses Node 22.", source_ref: "agent inference" });
+  assert.equal(plain.isError, undefined);
+  assert.match(plain.content[0].text, /not stored until a person accepts it/);
   assert.equal(existsSync(join(dir, "agent-claim.md")), false);
   assert.equal(listPending(dir).rows[0].source_type, "agent");
 });

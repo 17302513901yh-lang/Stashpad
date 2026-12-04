@@ -2,11 +2,11 @@
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { KINDS, TRUST_BY_SOURCE, isValidDay, parseMemory } from "./memory-format.mjs";
-import { DATA_LABEL, defuse, defuseValues, fence, findInstructionLikeText } from "./security.mjs";
+import { DATA_LABEL, MAX_WAITING, defuse, defuseValues, fence, findInstructionLikeText } from "./security.mjs";
 import { serveMcp } from "./mcp.mjs";
 import { runEval } from "./eval.mjs";
 import { importMemories } from "./importer.mjs";
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { lstatSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { exportMemories, exportMarkdown } from "./export.mjs";
 import { archiveSource } from "./sources.mjs";
 import { buildBrief, DEFAULT_BRIEF_CHARS, HANDOVER_PREFIX, isHandoverId, syncAgentsFile } from "./brief.mjs";
@@ -222,9 +222,35 @@ function isDigitsOnly(text) {
 // at the help. Printing the whole 83-line USAGE after every mistake buried the
 // message and gave an agent 85 lines for a one-word typo (#71). The full help
 // is still printed by --help and by running with no command at all.
+// With --json a failure is one JSON object on stderr: {"error": "<message>", "exit_code": 1 or 2}.
+// stdout stays empty, so a script that reads stdout never takes an error for a result. Warnings
+// (such as "skipped ...") stay plain lines on stderr, before that object.
+function jsonError(io, message, code) {
+  io.stderr(JSON.stringify(defuseValues({ error: message, exit_code: code })));
+  return code;
+}
+
 function usageError(io, message) {
+  if (io.jsonErrors) return jsonError(io, message, 2);
   io.stderr(`${message}\nRun "stashpad --help" for all commands.`);
   return 2;
+}
+
+// A failure that is not a usage mistake: exit code 1.
+function failure(io, message) {
+  if (io.jsonErrors) return jsonError(io, message, 1);
+  io.stderr(message);
+  return 1;
+}
+
+// Whether anything has this name: a file, a folder, or a link, also one that points nowhere.
+function nameTaken(path) {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (error) {
+    return error.code !== "ENOENT";
+  }
 }
 
 // The command names, kept next to the switch below. A test checks that this
@@ -512,17 +538,26 @@ function cmdImport(io, dir, file, values) {
   const format = values.format ?? (file.endsWith(".jsonl") ? "jsonl" : "text");
   if (!["jsonl", "text"].includes(format)) return usageError(io, "import --format must be jsonl or text");
   const content = readFileSync(file, "utf8");
-  const { queued, skipped } = importMemories(dir, content, {
+  const { queued, skipped, total, queue_full: queueFull } = importMemories(dir, content, {
     format,
     sourceRef: values["source-ref"] ?? `import: ${file}`,
   });
-  for (const item of skipped) io.stderr(`skipped ${item.id}: ${item.reason}`);
+  // The first skipped items are named; a long list is counted, so a large file stays readable.
+  const SHOWN = 20;
+  for (const item of skipped.slice(0, SHOWN)) io.stderr(`skipped ${item.id}: ${item.reason}`);
+  if (skipped.length > SHOWN) io.stderr(`... and ${skipped.length - SHOWN} more skipped (all of them are in --json).`);
+  if (queueFull > 0) {
+    io.stderr(
+      `The review queue is full (${MAX_WAITING} waiting): ${queueFull} of ${total} items were not queued. Accept or reject some ("stashpad review"), then run this import again; items already queued are skipped then.`,
+    );
+  }
   if (values.json) {
-    io.stdout(JSON.stringify(defuseValues({ status: "queued", queued: queued.length, file, skipped })));
+    io.stdout(JSON.stringify(defuseValues({ status: "queued", queued: queued.length, file, skipped, total, skipped_count: skipped.length, queue_full: queueFull, queue_limit: MAX_WAITING })));
   } else {
     io.stdout(
       `Queued ${queued.length} memories for review from ${file}. Nothing is searchable until a person accepts them (stashpad review).`,
     );
+    if (skipped.length > 0) io.stdout(`${skipped.length} of the ${total} items in the file were skipped; the reasons are listed above.`);
   }
   return skipped.length > 0 && queued.length === 0 ? 1 : 0;
 }
@@ -580,11 +615,14 @@ function cmdExport(io, dir, values) {
   const { text, count, skipped } = exporter(dir, { includeEnded: values.all === true });
   for (const item of skipped) io.stderr(`skipped ${item.file}: ${item.reason}`);
   if (values.out !== undefined) {
-    if (existsSync(values.out)) {
-      io.stderr(`refusing to overwrite ${values.out}. Choose another name.`);
-      return 1;
+    // A link that points nowhere does not "exist" but would still be written through: refuse it too.
+    if (nameTaken(values.out)) return failure(io, `refusing to overwrite ${values.out}. Choose another name.`);
+    try {
+      writeFileSync(values.out, text, { flag: "wx" });
+    } catch (error) {
+      if (error.code === "EEXIST") return failure(io, `refusing to overwrite ${values.out}. Choose another name.`);
+      throw error;
     }
-    writeFileSync(values.out, text, { flag: "wx" });
     io.stdout(`Exported ${count} memories to ${values.out}`);
     return 0;
   }
@@ -1091,7 +1129,8 @@ function joinNegativeNumbers(argv) {
   return out;
 }
 
-export async function run(argv, io = defaultIo()) {
+export async function run(argv, givenIo = defaultIo()) {
+  const io = argv.includes("--json") ? { ...givenIo, jsonErrors: true } : givenIo;
   let parsed;
   try {
     parsed = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true, strict: true });
@@ -1405,8 +1444,7 @@ export async function run(argv, io = defaultIo()) {
     }
   } catch (error) {
     if (error instanceof StoreError) {
-      io.stderr(`Error: ${error.message}`);
-      return 1;
+      return io.jsonErrors ? jsonError(io, error.message, 1) : failure(io, `Error: ${error.message}`);
     }
     const hints = {
       EACCES: "no permission for that file or folder",
@@ -1418,8 +1456,8 @@ export async function run(argv, io = defaultIo()) {
       EISDIR: "a folder was given where a file was expected",
     };
     if (typeof error?.code === "string" && hints[error.code]) {
-      io.stderr(`Error: ${hints[error.code]} (${error.path ?? error.code}). Run "stashpad doctor" to check the setup.`);
-      return 1;
+      const message = `${hints[error.code]} (${error.path ?? error.code}). Run "stashpad doctor" to check the setup.`;
+      return io.jsonErrors ? jsonError(io, message, 1) : failure(io, `Error: ${message}`);
     }
     throw error;
   }

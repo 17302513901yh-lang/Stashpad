@@ -58,15 +58,31 @@ function originAllowed(origin, port) {
   return origin === undefined || origin === `http://127.0.0.1:${port}` || origin === `http://localhost:${port}`;
 }
 
+// A request the page cannot have sent well: answered with its own status code, not 500.
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+const TOO_LARGE = () => new HttpError(413, `the request is too large (the limit is ${MAX_BODY_BYTES} bytes)`);
+
 function readJson(req) {
   return new Promise((resolve, reject) => {
+    if (Number(req.headers["content-length"]) > MAX_BODY_BYTES) {
+      reject(TOO_LARGE());
+      return;
+    }
     const chunks = [];
     let size = 0;
+    let tooLarge = false;
     req.on("data", (chunk) => {
+      if (tooLarge) return; // the rest is read and dropped, so the 413 answer can still be sent
       size += chunk.length;
       if (size > MAX_BODY_BYTES) {
-        reject(new StoreError("the request is too large"));
-        req.destroy();
+        tooLarge = true;
+        chunks.length = 0;
+        reject(TOO_LARGE());
         return;
       }
       chunks.push(chunk);
@@ -96,7 +112,12 @@ async function api(req, res, url, dir) {
       return sendJson(res, 200, { rows, skipped });
     }
     if (url.pathname.startsWith("/api/pending/")) {
-      const id = decodeURIComponent(url.pathname.slice("/api/pending/".length));
+      let id;
+      try {
+        id = decodeURIComponent(url.pathname.slice("/api/pending/".length));
+      } catch {
+        throw new HttpError(400, "the id in the address is not valid percent-encoding");
+      }
       return sendJson(res, 200, readPending(dir, id));
     }
     if (url.pathname === "/api/search") {
@@ -141,7 +162,12 @@ async function handle(req, res, ctx) {
   const port = ctx.port();
   if (!hostAllowed(req, port)) return sendJson(res, 403, { error: "Open this page from localhost." });
 
-  const url = new URL(req.url, "http://localhost");
+  let url;
+  try {
+    url = new URL(req.url, "http://localhost");
+  } catch {
+    return sendJson(res, 400, { error: "the address cannot be read" });
+  }
   if (req.method === "GET" && url.pathname === "/") {
     return send(res, 200, "text/html; charset=utf-8", ctx.page);
   }
@@ -160,6 +186,16 @@ async function handle(req, res, ctx) {
     return await api(req, res, url, ctx.dir);
   } catch (error) {
     if (error instanceof StoreError) return sendJson(res, 400, { error: error.message });
+    if (error instanceof HttpError) {
+      // After a refused body the connection is not reused: what is left of the body is dropped,
+      // and the connection is closed once the answer is out.
+      if (error.status === 413) {
+        res.setHeader("Connection", "close");
+        res.once("finish", () => req.destroy());
+        req.resume();
+      }
+      return sendJson(res, error.status, { error: error.message });
+    }
     throw error;
   }
 }
