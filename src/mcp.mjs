@@ -27,7 +27,7 @@ import { CAPABILITIES, EXTRA_METHODS, OUTPUT_SCHEMAS, extraMethod, supportsStruc
 
 // Protocol versions this server speaks, newest first. A client that asks for one of them gets it;
 // any other request is answered with the newest, and the client decides whether it can go on.
-export const PROTOCOL_VERSIONS = ["2025-06-18", "2024-11-05"];
+export const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const SERVER_INFO = { name: "stashpad", version: VERSION };
 const KINDS = ["fact", "preference", "decision", "task"];
 

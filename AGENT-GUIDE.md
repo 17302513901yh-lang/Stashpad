@@ -46,6 +46,8 @@ Add `--json` for machine-readable output. Commands that change the store print e
 
 When a command fails with `--json`, stdout stays empty and the last line on stderr is one JSON object: `{"error": "<message>", "exit_code": 1}` (exit code 2 for a usage mistake such as an unknown option). Warnings such as `skipped <file>: <reason>` stay plain lines on stderr before it. Without `--json` errors are plain sentences on stderr, as before.
 
+`stashpad search --json` prints the array of results on stdout. When `--max-chars` left whole results out, or the words found nothing and close spellings answered (fuzzy), stderr also gets one JSON object with `"note": "search"`: `omitted` and `max_chars`, and `fuzzy.corrections` (what was asked and what was used). It has no `error` key and the exit code is 0.
+
 Over MCP, a call with an argument the tool does not have is refused with the valid names (it is not silently dropped), and no text argument may be longer than 4000 characters; `source_ref` is at most 500 and a `reason` at most 1000.
 
 Only a person runs `accept` and `reject`. If you have a shell, do not accept your own proposals.

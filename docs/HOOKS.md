@@ -91,6 +91,7 @@ Only clear matches are returned: a weak match would add noise to every prompt. P
 
 **What counts as clear.** Only the request's own words count, and only words that say something:
 
+- Words under four letters never count (`vat`, `css`, `api`): too many of them are noise in a prompt. `stashpad search` does find them.
 - Function words never count, in English or Dutch (`what`, `should`, `with`, `this`, `deze`, `moet`, ...; the list is `src/stopwords.mjs`). "What should I do with this file from that folder" shares many words with almost any note and a subject with none.
 - Every other shared word counts by its rarity in this store: 1 for a word only one memory has, close to 0 for a word they all have, and never less than 0.4, so a store that is all about one subject still recalls. Generic request words (`file`, `folder`, `change`, `bestand`, ...) count for a quarter of their rarity and never carry a match alone.
 - A memory is recalled when it shares at least two such words, one of them a subject word, and they add up to 0.8 or more. A request of one or two words needs its subject word only; a "why" question needs one for a decision; naming an option a decision rejected is always enough.

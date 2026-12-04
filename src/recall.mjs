@@ -110,7 +110,7 @@ function judge(dir, hit, { short, why }) {
   else if (why && hit.kind === "decision" && strong.length >= 1) reason = "a why question, and this is a decision on the subject";
   else if (namesRejected(dir, hit, strong)) reason = "the request names an option this decision rejected";
   const miss = strong.length === 0
-    ? "shares no subject word with the request, only generic or function words"
+    ? "shares no subject word with the request, only generic or function words or words under four letters"
     : `shared words add up to ${rarity}, below ${MIN_RARITY}`;
   return { clear: reason !== null, rarity, terms, reason: reason ?? miss };
 }

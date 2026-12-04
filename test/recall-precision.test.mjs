@@ -88,7 +88,7 @@ test("recall --explain names the words that counted, their weight and why a memo
   assert.equal(json.explain[0].id, "db");
   assert.equal(json.explain[0].store, "project");
   const none = await cli(dir, "recall", "zebra crossing", "--explain");
-  assert.match(none.out, /No clear match\.\nNo memory shares a word with this request\./);
+  assert.match(none.out, /No clear match\.\nNo memory shares a word of four or more letters with this request/);
 });
 
 test("key terms drop function words; the near-copy checks still compare whole notes", () => {

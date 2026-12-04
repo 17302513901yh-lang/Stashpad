@@ -276,7 +276,7 @@ export const OUTPUT_SCHEMAS = {
   },
   stashpad_feedback: {
     type: "object",
-    properties: { id: text, signal: text, recorded: { type: "boolean" }, forget_request: { type: "object" } },
+    properties: { id: text, signal: text, recorded: { type: "boolean" }, forget_request: { type: "object", description: "With signal wrong: the ending request that waits in review ({ id }), or { error } when none could be made.", properties: { id: text, error: text } } },
     required: ["id", "signal", "recorded"],
   },
   stashpad_timeline: {

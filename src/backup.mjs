@@ -11,7 +11,7 @@
 // like a new one (format, secrets, invisible characters). A snapshot is taken first when the store
 // already holds memories. Not in the file: waiting and rejected writes, handoffs, the audit log,
 // feedback and raw source copies; "stashpad snapshot" or a copy of the folder keeps those.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MAX_ANCHORS, cleanPath, readAnchorsFile, setAnchors } from "./anchors.mjs";
 import { auditAuthor } from "./author.mjs";
@@ -23,9 +23,10 @@ import { MAX_PINS, pinMemory, readPins } from "./pins.mjs";
 import { hasPrivate } from "./private.mjs";
 import { createSnapshot, prepareForWrite } from "./safety.mjs";
 import { MAX_TEXT_CHARS, findHiddenCharacters, findSecrets } from "./security.mjs";
+import { appendLine, writeNew } from "./fsx.mjs";
 import { contentHash, isCurrent, readEntries, renderMemory, todayIso } from "./store.mjs";
 import { loadStoreSynonyms } from "./synonyms.mjs";
-import { keyFor, sealFor, sealLine } from "./vault.mjs";
+import { keyFor, sealAt, sealLine } from "./vault.mjs";
 import { STORE_FORMAT, VERSION } from "./version.mjs";
 
 export const BACKUP_VERSION = 1;
@@ -233,7 +234,7 @@ export function describePlan(plan, { applied = false } = {}) {
 }
 
 function audit(dir, entry) {
-  appendFileSync(join(dir, "audit.jsonl"), `${sealLine(dir, JSON.stringify({ at: new Date().toISOString(), ...auditAuthor(dir), ...entry }))}\n`);
+  appendLine(join(dir, "audit.jsonl"), sealLine(dir, JSON.stringify({ at: new Date().toISOString(), ...auditAuthor(dir), ...entry })));
 }
 
 // Puts a backup into the store. Throws, having written nothing, when the plan is not ok.
@@ -253,7 +254,8 @@ export function applyRestore(dir, content, { file = "backup", today = todayIso()
 
     for (const id of plan.memories.add) {
       const item = incoming.get(id);
-      writeFileSync(join(dir, `${id}.md`), sealFor(dir, item.rendered), { flag: "wx" });
+      const path = join(dir, `${id}.md`);
+      writeNew(path, sealAt(dir, path, item.rendered));
       audit(dir, { action: "saved", id, hash: contentHash(item.body), source_type: item.meta.source_type, source_ref: item.meta.source_ref, supersedes: item.meta.supersedes, reason: "import --restore" });
     }
     const pinned = [];
