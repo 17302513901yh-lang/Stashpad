@@ -669,7 +669,7 @@ test("import with an unknown --format is a usage error before the file is read (
   const missing = join(dir, "no-such-file.jsonl");
   const bogus = harness();
   assert.equal(await run(["import", missing, "--dir", dir, "--format", "bogus"], bogus.io), 2);
-  assert.match(bogus.err.join("\n"), /import --format must be jsonl or text/);
+  assert.equal(bogus.err.join("\n"), 'import --format must be jsonl or text, not "bogus".\\nRun "stashpad --help" for all commands.');
 
   // The two real formats still queue.
   const jsonl = join(dir, "in.jsonl");
@@ -749,4 +749,12 @@ test("restore without --yes rejects names the real run refuses (#127)", async ()
   assert.deepEqual(await snapshotList(), before.snapshots, "no new snapshot from a refused preview");
   assert.equal(readFileSync(join(dir, "keeper.md"), "utf8"), before.memory);
   assert.equal(existsSync(join(dir, "audit.jsonl")) ? readFileSync(join(dir, "audit.jsonl"), "utf8") : null, before.audit);
+});
+
+
+test("export with an unknown --format names the refused value (#158)", async () => {
+  const dir = freshDir();
+  const rejected = harness();
+  assert.equal(await run(["export", "--format", "csv", "--dir", dir], rejected.io), 2);
+  assert.equal(rejected.err.join("\\n"), 'export --format must be jsonl or markdown, not "csv".\\nRun "stashpad --help" for all commands.');
 });
