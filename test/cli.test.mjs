@@ -669,7 +669,7 @@ test("import with an unknown --format is a usage error before the file is read (
   const missing = join(dir, "no-such-file.jsonl");
   const bogus = harness();
   assert.equal(await run(["import", missing, "--dir", dir, "--format", "bogus"], bogus.io), 2);
-  assert.equal(bogus.err.join("\n"), 'import --format must be jsonl or text, not "bogus".\\nRun "stashpad --help" for all commands.');
+  assert.equal(bogus.err.join("\n"), 'import --format must be jsonl or text, not "bogus".\nRun "stashpad --help" for all commands.');
 
   // The two real formats still queue.
   const jsonl = join(dir, "in.jsonl");
