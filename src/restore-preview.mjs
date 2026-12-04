@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { StoreError } from "./errors.mjs";
 import { parseMemory } from "./memory-format.mjs";
 import { checkSnapshotName } from "./safety.mjs";
+import { defuse } from "./security.mjs";
 import { readData } from "./vault.mjs";
 
 const isFile = (path) => existsSync(path) && lstatSync(path).isFile();
@@ -18,7 +19,9 @@ function filesIn(folder, keep) {
   return readdirSync(folder).filter((name) => keep(name) && isFile(join(folder, name))).sort();
 }
 
-// id -> { validTo, confirmed, text } for every memory file at the top of a folder.
+// id -> { validTo, confirmed, other, text } for every memory file at the top of a folder. "other" is the
+// rest of the frontmatter (kind, valid_from, source and so on), normalised so that formatting alone
+// is not a difference.
 function readMemories(dir, folder) {
   const memories = new Map();
   for (const name of filesIn(folder, (n) => n.endsWith(".md"))) {
@@ -27,11 +30,29 @@ function readMemories(dir, folder) {
     memories.set(
       name.slice(0, -3),
       errors.length
-        ? { validTo: null, confirmed: null, text: text.replace(/\r\n/g, "\n").trim() }
-        : { validTo: meta.valid_to ?? null, confirmed: meta.last_confirmed_at ?? null, text: body },
+        ? { validTo: null, confirmed: null, other: "", text: text.replace(/\r\n/g, "\n").trim() }
+        : { validTo: meta.valid_to ?? null, confirmed: meta.last_confirmed_at ?? null, other: otherMeta(meta), text: body },
     );
   }
   return memories;
+}
+
+function otherMeta(meta) {
+  const rest = Object.entries(meta).filter(([key]) => key !== "valid_to" && key !== "last_confirmed_at");
+  return JSON.stringify(rest.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+}
+
+// name -> opened content for every regular file at the top of a folder (waiting writes, handoffs).
+function readRecords(dir, folder) {
+  return new Map(filesIn(folder, () => true).map((name) => [name, readData(dir, join(folder, name))]));
+}
+
+// Counts, plus the names that a restore would add, drop or rewrite (so equal counts cannot hide a swap).
+function compareRecords(dir, now, after) {
+  const a = readRecords(dir, now);
+  const b = readRecords(dir, after);
+  const changed = [...new Set([...a.keys(), ...b.keys()])].filter((name) => a.get(name) !== b.get(name)).sort();
+  return { now: a.size, after: b.size, changed };
 }
 
 function readPinned(dir, folder) {
@@ -59,6 +80,7 @@ export function previewRestore(dir, name) {
   const end = [];
   const changeText = [];
   const confirmation = [];
+  const otherChange = [];
   for (const id of [...after.keys()].sort()) {
     const was = now.get(id);
     const will = after.get(id);
@@ -70,13 +92,12 @@ export function previewRestore(dir, name) {
     else if (was.validTo !== will.validTo) end.push({ id, validTo: will.validTo });
     if (was.text !== will.text) changeText.push(id);
     if (was.confirmed !== will.confirmed) confirmation.push(id);
+    if (was.other !== will.other) otherChange.push(id);
   }
   for (const id of [...now.keys()].sort()) if (!after.has(id)) remove.push(id);
 
-  const pending = (folder) => filesIn(join(folder, "pending"), (n) => n.endsWith(".md")).length;
-  const handoffs = (folder) => filesIn(join(folder, "handoffs"), () => true).length;
-  const waiting = { now: pending(dir), after: pending(source) };
-  const handoffCount = { now: handoffs(dir), after: handoffs(source) };
+  const waiting = compareRecords(dir, join(dir, "pending"), join(source, "pending"));
+  const handoffCount = compareRecords(dir, join(dir, "handoffs"), join(source, "handoffs"));
   const pins = { now: readPinned(dir, dir), after: readPinned(dir, source) };
 
   return {
@@ -86,30 +107,41 @@ export function previewRestore(dir, name) {
     end,
     changeText,
     confirmation,
+    otherChange,
     waiting,
     handoffs: handoffCount,
     pins,
     nothingToChange:
-      !bringBack.length && !remove.length && !end.length && !changeText.length && !confirmation.length &&
-      waiting.now === waiting.after && handoffCount.now === handoffCount.after && sameList(pins.now, pins.after),
+      !bringBack.length && !remove.length && !end.length && !changeText.length && !confirmation.length && !otherChange.length &&
+      !waiting.changed.length && !handoffCount.changed.length && sameList(pins.now, pins.after),
   };
+}
+
+// Ids and pins come from file names and file contents, so they are made safe before they are shown.
+const safe = (value) => defuse(String(value)).replace(/\s+/g, " ");
+const names = (list) => list.map(safe).join(", ");
+
+function recordRow(record) {
+  const same = record.now === record.after;
+  return `${record.now} now, ${record.after} after${same ? `; different: ${names(record.changed)}` : ""}`;
 }
 
 export function describePreview(preview) {
   if (preview.nothingToChange) {
-    return [`Restoring ${preview.name} would not change any memory, waiting write, handoff or pin.`];
+    return [`Restoring ${safe(preview.name)} would not change any memory, waiting write, handoff or pin.`];
   }
-  const lines = [`Restoring ${preview.name} would:`];
+  const lines = [`Restoring ${safe(preview.name)} would:`];
   const row = (label, text) => lines.push(`  ${label.padEnd(12)} ${text}`);
-  for (const item of preview.bringBack) row("bring back", `${item.id} (${item.reason})`);
-  if (preview.remove.length) row("remove", `${preview.remove.join(", ")} (saved after the snapshot; kept in the safety snapshot)`);
-  for (const item of preview.end) row("end", `${item.id} (ended ${item.validTo ?? "never"} in the snapshot)`);
-  if (preview.changeText.length) row("change text", preview.changeText.join(", "));
-  if (preview.confirmation.length) row("confirmed", `${preview.confirmation.join(", ")} (last confirmed date changes)`);
-  if (preview.waiting.now !== preview.waiting.after) row("waiting", `${preview.waiting.now} now, ${preview.waiting.after} after`);
-  if (preview.handoffs.now !== preview.handoffs.after) row("handoffs", `${preview.handoffs.now} now, ${preview.handoffs.after} after`);
+  for (const item of preview.bringBack) row("bring back", `${safe(item.id)} (${safe(item.reason)})`);
+  if (preview.remove.length) row("remove", `${names(preview.remove)} (saved after the snapshot; kept in the safety snapshot)`);
+  for (const item of preview.end) row("end", `${safe(item.id)} (ended ${safe(item.validTo ?? "never")} in the snapshot)`);
+  if (preview.changeText.length) row("change text", names(preview.changeText));
+  if (preview.confirmation.length) row("confirmed", `${names(preview.confirmation)} (last confirmed date changes)`);
+  if (preview.otherChange.length) row("change info", `${names(preview.otherChange)} (kind, dates or source)`);
+  if (preview.waiting.changed.length) row("waiting", recordRow(preview.waiting));
+  if (preview.handoffs.changed.length) row("handoffs", recordRow(preview.handoffs));
   if (!sameList(preview.pins.now, preview.pins.after)) {
-    row("pins", `${preview.pins.now.join(", ") || "none"}  ->  ${preview.pins.after.join(", ") || "none"}`);
+    row("pins", `${names(preview.pins.now) || "none"}  ->  ${names(preview.pins.after) || "none"}`);
   }
   return lines;
 }
