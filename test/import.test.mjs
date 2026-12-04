@@ -80,7 +80,7 @@ test("CLI: import --format rejects an unknown format", async () => {
   const err = [];
   const io = { stdout: () => {}, stderr: (s) => err.push(s), env: {}, cwd: dir, readStdin: async () => "" };
   assert.equal(await run(["import", file, "--format", "yaml", "--dir", join(dir, "store")], io), 2);
-  assert.match(err[0], /import --format must be jsonl or text/);
+  assert.match(err[0], /import --format must be jsonl or text, not "yaml"\./);
 });
 
 test("JSON Lines: a byte order mark and CRLF endings keep the first line", () => {
