@@ -72,6 +72,32 @@
 - **German and French words find English notes through the built-in synonyms:** `Passwort`, `Datenbank`, `Fehler`, `erreur`, `löschen`, `supprimer`, `Sprache`, `langue` and a few more join the existing groups, with accents folded as usual. Multi-word phrases such as `mot de passe` are left out on purpose, so `de` never becomes a synonym of `password`. Thanks to @17302513901yh-lang! (#4, #96)
 - Listing encrypted memories honors the environment passed to the program (`io.env`), as encrypt and decrypt already did, so a key supplied that way is found. Thanks to @sunxiuguo! (#73, #100)
 
+- **A writer that takes longer than 30 seconds keeps its lock:** the store lock used to be treated as stale after 30 seconds even while the process that held it was still writing, so a second write could get in. A lock is now broken only when its process is gone. Its age still decides for a lock written on another computer (a shared folder), where the process cannot be checked.
+
+- **Encrypted stores: a sealed file is bound to its place, and plain memory files are refused:** memories, waiting writes and rejected writes are now sealed together with their role and path, so a waiting proposal copied from `pending/` into the store folder no longer opens as a memory, and a plain `.md` file put into an encrypted store by hand is no longer read as one. Stores sealed by an older version keep opening; `stashpad doctor` says when files still use the older seal and `stashpad migrate` seals them again (update every copy of Stashpad that uses the store first: older versions cannot read the new seal). `docs/ENCRYPTION.md` lists exactly what is detected and what is not (a rollback to an older version of the same file is not).
+
+- **One damaged file no longer stops the store:** a sealed file that cannot be opened used to make `list`, `search`, `recall`, `review` and every write fail. It is now left out and named (`skipped <file>: <reason>`), and `stashpad doctor` reports it with its name. A missing or wrong passphrase still stops everything with one message.
+
+- **A cut-short line in the audit log no longer breaks `audit`:** after a crash in the middle of an append, `stashpad audit` and the review page failed on every run. Lines that cannot be read are skipped, the next entry starts on a line of its own, and `stashpad doctor` counts the bad lines.
+
+- **Length limits for `source_ref` and reasons, and a faster secret scan:** `source_ref` (500 characters) and the reason of `forget` and `reject` (1000) had no limit, and a long repetitive text kept the secret scan, and with it the MCP server, busy for half a minute. Limits are now checked before anything is scanned, an MCP tool refuses any text argument over 4000 characters, and the scan takes linear time. An empty reason for `forget` is refused.
+
+- **MCP server follows the protocol more closely:** `initialize` answers with a protocol version the server speaks (`2025-06-18` or `2024-11-05`) instead of repeating whatever the client sent; a message without an id is never answered and a `tools/call` sent that way no longer runs; a call with an argument the tool does not have is refused with the valid names instead of dropping it silently.
+
+- **`review` and `import` are fast on large stores:** both read the whole store again for every waiting write or imported item (33 seconds for 3,000 memories with 200 waiting; 80 seconds to import 199 items). They now read it once.
+
+- **`import` says when the review limit cut it short:** past 200 waiting writes the rest of a file was skipped item by item without a summary. `import` now prints how many items were left out because the queue was full and what to do, shows the first 20 skipped items, and `--json` adds `total`, `skipped_count`, `queue_full` and `queue_limit`.
+
+- **A damaged store marker gives a clear message:** encryption settings of the wrong type in `.stashpad-store.json` used to end in a Node stack trace. Every command now says the marker cannot be read and to run `stashpad migrate`, which puts it back from its backup or a snapshot.
+
+- **`source_ref` keeps its quotes, and a byte order mark is ignored:** `--source-ref '"Design review"'` came back without the quotes, and a memory file saved by an editor that adds a byte order mark was skipped as invalid. Both now read back as written; existing files read the same as before.
+
+- **New memory files are written in one step:** a crash while a memory, a waiting write or an ending request was being written could leave a half file that blocked the same save afterwards. They are now written to a temp file and then given their name, never replacing an existing file.
+
+- **Review page: 400 and 413 instead of 500 and a dropped connection:** an address with malformed percent-encoding now gets 400, and a request body over 64 KB gets 413 with a message.
+
+- **`export --out` through a dangling link, and errors with `--json`:** `export --out <link that points nowhere>` printed a stack trace and now refuses with one line. With `--json`, a failing command prints one JSON object on stderr (`{"error": "...", "exit_code": 1}`) and nothing on stdout; before, the error was a plain sentence even with `--json`.
+
 ## 0.4.0
 
 Local memory upgrades (file anchors, decisions with their reasons, once-per-session recall, fenced output, stronger secret checks) and a round of fixes from contributors. The tool contract changed: `stashpad_save` takes the optional arguments `files`, `why` and `rejected`; existing calls work as before.

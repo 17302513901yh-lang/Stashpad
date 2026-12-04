@@ -17,7 +17,7 @@ All fields are required. Use `null` where a field has no value.
 | `supersedes` | Id of the memory this one replaces, or `null` |
 | `superseded_by` | Id of the memory that replaced this one, or `null` |
 | `source_type` | `user`, `agent`, `tool` or `web` |
-| `source_ref` | Short plain-text description of where it came from |
+| `source_ref` | Short plain-text description of where it came from: one line, at most 500 characters |
 | `trust` | Derived from `source_type` (see below). Never chosen by the writer. |
 | `last_confirmed_at` | Last date a person confirmed the memory, `YYYY-MM-DD` |
 
@@ -38,6 +38,10 @@ Nothing an agent or a web page writes can claim to be user-stated.
 - The body is plain Markdown text, written so a person can read it.
 - Frontmatter is deliberately tiny: one scalar per line, no lists, no
   multi-line values. Quotes are optional. This keeps diffs small and readable.
+- One pair of double quotes around a value is not part of the value: `source_ref: "a chat"` and
+  `source_ref: a chat` mean the same. A value that itself starts and ends with a double quote, or is the
+  word `null`, is written with one more pair (`source_ref: ""Design review""`), so it reads back exactly.
+- A byte order mark at the start of the file (some editors add one) is ignored.
 - Dates are real calendar dates in `YYYY-MM-DD`.
 
 ## Decisions: the choice, why, and what lost

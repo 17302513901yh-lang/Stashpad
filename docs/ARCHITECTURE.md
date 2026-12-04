@@ -45,7 +45,7 @@ graph LR
 | `safety.mjs` | Store format marker, snapshots, restore, migrate, downgrade protection. |
 | `restore-preview.mjs` | Read-only comparison of a snapshot with the store, for `restore` without `--yes`. |
 | `vault.mjs`, `encrypt.mjs` | Optional encryption at rest: seal and open store files; convert a whole store. |
-| `lock.mjs` | One writer at a time per store, across processes; stale locks are broken. |
+| `lock.mjs` | One writer at a time per store, across processes. A lock is broken only when its process is gone; its age decides only for a lock written on another computer. |
 | `brief.mjs` | The short session brief and the `AGENTS.md` block. |
 | `doctor.mjs` | Setup and store checks with a fix per problem, plus a built-in round trip. |
 | `mcp.mjs`, `contract.mjs` | The agent tools and the frozen tool contract (`docs/tool-contract.json`). |
@@ -62,7 +62,7 @@ graph LR
 | `handoff.mjs`, `feedback.mjs` | Handoffs between sessions, read exactly once; feedback and lint on saved memories. |
 | `entities.mjs` | Things the memories talk about: names, tools, files — fixed rules, no model. |
 | `clientcheck.mjs` | `stashpad doctor --client`: starts the MCP server the way an agent app does and checks it answers. |
-| `fsx.mjs` | File writes that never leave a half-written file (temp file, then rename). |
+| `fsx.mjs` | File writes that never leave a half-written file (temp file, then rename; a new file is linked into place so it never replaces one), and log appends that start on a new line after a cut-short one. |
 | `errors.mjs`, `version.mjs` | Errors that carry a message meant for a person; the one place for version numbers. |
 | `decisions.mjs`, `anchors.mjs` | Decisions as memories with a fixed layout; file anchors: what a memory's files looked like when saved. |
 | `git.mjs` | The little Stashpad asks git: the branch, and which files are not committed. |

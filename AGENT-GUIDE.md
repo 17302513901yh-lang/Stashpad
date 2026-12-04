@@ -33,11 +33,15 @@ Add `--json` for machine-readable output. Commands that change the store print e
 | `forget` | `{status:"queued", id, target}` (an ending request waits for a person to accept it) |
 | `snapshot` | `{status:"created", name, files}` |
 | `restore` | `{status:"restored", name, files, undo}`; without `--yes` it is `{status:"dry-run", name}` and nothing changes |
-| `import` | `{status:"queued", queued, file, skipped}` (`skipped` holds `{id, reason}`; those also go to stderr) |
+| `import` | `{status:"queued", queued, file, skipped, total, skipped_count, queue_full, queue_limit}` (`skipped` holds `{id, reason}`; the first 20 also go to stderr; `queue_full` counts the items left out only because `queue_limit` writes were already waiting) |
 | `handover` | `{status:"queued" \| "saved", id, path}` |
 | `synonym add` | `{status:"added" \| "duplicate", groups}` |
 
 `anchored` and `reanchored` appear only when there is something to report. Every write command now answers `--json`; without it every command keeps its sentence.
+
+When a command fails with `--json`, stdout stays empty and the last line on stderr is one JSON object: `{"error": "<message>", "exit_code": 1}` (exit code 2 for a usage mistake such as an unknown option). Warnings such as `skipped <file>: <reason>` stay plain lines on stderr before it. Without `--json` errors are plain sentences on stderr, as before.
+
+Over MCP, a call with an argument the tool does not have is refused with the valid names (it is not silently dropped), and no text argument may be longer than 4000 characters; `source_ref` is at most 500 and a `reason` at most 1000.
 
 Only a person runs `accept` and `reject`. If you have a shell, do not accept your own proposals.
 
