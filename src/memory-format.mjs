@@ -71,9 +71,21 @@ function parseScalar(raw) {
   return raw;
 }
 
-export function parseMemory(text) {
+// How a value is written in the frontmatter so that parseScalar gives back exactly the same value.
+// A value that parseScalar would change (text inside double quotes, or the word null) gets one more
+// pair of quotes. Everything else is written as it is, so existing files keep their form.
+export function renderScalar(value) {
+  if (value === null) return "null";
+  const text = String(value);
+  const changes = text === "null" || text === "" || (text.length >= 2 && text.startsWith('"') && text.endsWith('"'));
+  return changes ? `"${text}"` : text;
+}
+
+export function parseMemory(input) {
   const errors = [];
   const meta = Object.create(null);
+  // An editor may put a byte order mark in front of a file edited by hand; it is not content.
+  const text = input.charCodeAt(0) === 0xfeff ? input.slice(1) : input;
   const lines = text.replace(/\r\n/g, "\n").split("\n");
 
   if (lines[0] !== "---") {

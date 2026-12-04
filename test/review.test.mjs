@@ -244,7 +244,7 @@ test("CLI: audit filters related memory events before applying the limit", async
 
   const noEntries = harness();
   assert.equal(await run(["audit", "not-in-the-log", "--json", "--dir", dir], noEntries.io), 1);
-  assert.match(noEntries.err.join("\n"), /no memory named "not-in-the-log"/);
+  assert.match(JSON.parse(noEntries.err.at(-1)).error, /no memory named "not-in-the-log"/);
 });
 
 test("CLI: audit reports a typo as a missing memory, not an empty log", async () => {
@@ -259,7 +259,7 @@ test("CLI: audit reports a typo as a missing memory, not an empty log", async ()
 
   const typoJson = harness();
   assert.equal(await run(["audit", "pg-choise", "--json", "--dir", dir], typoJson.io), 1);
-  assert.match(typoJson.err.join("\n"), /no memory named "pg-choise"/);
+  assert.match(JSON.parse(typoJson.err.at(-1)).error, /no memory named "pg-choise"/);
 });
 
 test("CLI: audit on a memory with no entries names the memory", async () => {

@@ -32,7 +32,7 @@ export function logMiss(dir, query) {
   }
 }
 
-function distance(a, b) {
+export function distance(a, b) {
   if (Math.abs(a.length - b.length) > 2) return 3;
   const row = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i += 1) {
@@ -68,21 +68,23 @@ export function missReport(dir, { top = 15 } = {}) {
   return [...counts.entries()]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, top)
-    .map(([term, count]) => {
-      // Best candidate first: a shorter edit distance wins, a shared prefix wins a tie, then alphabetical,
-      // so the suggestion the hint prints is the same on every run.
-      const close = [...vocab]
-        .filter((w) => w !== term && w.length >= 4)
-        .map((w) => {
-          const d = distance(term, w);
-          return { w, d, prefix: Math.min(term.length, w.length) >= 5 && (term.startsWith(w) || w.startsWith(term)) };
-        })
-        .filter(({ d, prefix }) => d <= 2 || prefix)
-        .sort((a, b) => a.d - b.d || Number(b.prefix) - Number(a.prefix) || a.w.localeCompare(b.w))
-        .slice(0, 3)
-        .map(({ w }) => w);
-      return { term, count, close };
-    });
+    .map(([term, count]) => ({ term, count, close: closeWords(term, vocab) }));
+}
+
+// Words from a vocabulary that look close to a term (typos, longer or shorter forms).
+// Best candidate first: a shorter edit distance wins, a shared prefix wins a tie, then alphabetical,
+// so the suggestion the hint prints is the same on every run. The fuzzy search fallback uses it too.
+export function closeWords(term, vocab, max = 3) {
+  return [...vocab]
+    .filter((w) => w !== term && w.length >= 4)
+    .map((w) => {
+      const d = distance(term, w);
+      return { w, d, prefix: Math.min(term.length, w.length) >= 5 && (term.startsWith(w) || w.startsWith(term)) };
+    })
+    .filter(({ d, prefix }) => d <= 2 || prefix)
+    .sort((a, b) => a.d - b.d || Number(b.prefix) - Number(a.prefix) || a.w.localeCompare(b.w))
+    .slice(0, max)
+    .map(({ w }) => w);
 }
 
 // One group, as a comparable key: the same words in any order or case are the

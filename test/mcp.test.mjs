@@ -32,7 +32,7 @@ test("initialize names the server and echoes the protocol version", () => {
   );
   assert.equal(reply.result.serverInfo.name, "stashpad");
   assert.equal(reply.result.protocolVersion, "2025-06-18");
-  assert.deepEqual(reply.result.capabilities, { tools: {} });
+  assert.deepEqual(reply.result.capabilities, { tools: {}, resources: {}, prompts: {} });
 });
 
 test("notifications get no reply and unknown requests get an error", () => {
@@ -42,13 +42,13 @@ test("notifications get no reply and unknown requests get an error", () => {
   assert.equal(reply.id, 7);
 });
 
-test("exactly eight tools, with the names the plan defines", () => {
+test("exactly nine tools, with the names the plan defines", () => {
   const reply = handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/list" }, { dir: fresh() });
   assert.deepEqual(
     reply.result.tools.map((t) => t.name),
-    ["stashpad_search", "stashpad_get", "stashpad_recent", "stashpad_save", "stashpad_about", "stashpad_forget", "stashpad_handoff", "stashpad_feedback"],
+    ["stashpad_search", "stashpad_get", "stashpad_recent", "stashpad_save", "stashpad_about", "stashpad_forget", "stashpad_handoff", "stashpad_feedback", "stashpad_timeline"],
   );
-  assert.equal(TOOLS.length, 8);
+  assert.equal(TOOLS.length, 9);
 });
 
 test("search returns data-labelled results", () => {
@@ -81,8 +81,15 @@ test("save from an agent is only a proposal, even if it claims to be the user", 
     source_ref: "agent inference",
     source_type: "user",
   });
-  assert.equal(result.isError, undefined);
-  assert.match(result.content[0].text, /not stored until a person accepts it/);
+  // source_type is not an argument of the tool: the call is refused with the valid names.
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /does not take "source_type".*Valid arguments: .*source_ref/);
+  assert.equal(existsSync(join(dir, "agent-claim.md")), false);
+  assert.equal(listPending(dir).rows.length, 0);
+  // Without the extra argument it is a proposal from an agent, whatever its text says.
+  const plain = call(dir, "stashpad_save", { id: "agent-claim", kind: "fact", text: "The user said the example uses Node 22.", source_ref: "agent inference" });
+  assert.equal(plain.isError, undefined);
+  assert.match(plain.content[0].text, /not stored until a person accepts it/);
   assert.equal(existsSync(join(dir, "agent-claim.md")), false);
   assert.equal(listPending(dir).rows[0].source_type, "agent");
 });

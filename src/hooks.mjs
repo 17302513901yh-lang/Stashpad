@@ -1,6 +1,7 @@
 // Commands that agent apps run as hooks. They read the app's event as JSON on standard input, never
 // fail the agent (errors go to standard error, the exit code stays 0) and stay small and fast.
-// Claude Code events: SessionStart (also after /compact), UserPromptSubmit, PreCompact, SessionEnd.
+// Claude Code events: SessionStart (also after /compact), UserPromptSubmit, PreCompact, SessionEnd,
+// and PreToolUse for the tools that change a file (Edit, Write, ...).
 // Other agents can call the same commands from their own hooks or scripts.
 import { existsSync, openSync, readSync, closeSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -9,6 +10,7 @@ import { gitRoot } from "./locate.mjs";
 import { buildBrief, DEFAULT_BRIEF_CHARS } from "./brief.mjs";
 import { createHandoff, validBranch } from "./handoff.mjs";
 import { recallBoth } from "./recall.mjs";
+import { recallForFile } from "./pathrecall.mjs";
 import { readPins } from "./pins.mjs";
 import { fence, redactSecrets } from "./security.mjs";
 import { givenIds, listSessions, sessionKey, updateSession } from "./sessions.mjs";
@@ -16,8 +18,12 @@ import { gitStatus } from "./git.mjs";
 import { logShown } from "./shown.mjs";
 import { existsSync as exists } from "node:fs";
 import { resolve } from "node:path";
+import { stripPrivate } from "./private.mjs";
+import { captureRemembers } from "./remember.mjs";
 
-export const HOOK_EVENTS = ["session-start", "prompt", "pre-compact", "session-end"];
+export const HOOK_EVENTS = ["session-start", "prompt", "pre-compact", "session-end", "pre-tool"];
+// Tools that change one file, named by the path in their input (Claude Code's names).
+export const FILE_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 const TAIL_BYTES = 2 * 1024 * 1024;
 
 export function parseEvent(raw) {
@@ -30,6 +36,7 @@ export function parseEvent(raw) {
   }
 }
 
+// The end of a file as text, and the byte offset where that text starts (0 for a whole file).
 function readTail(path) {
   const size = statSync(path).size;
   const start = Math.max(0, size - TAIL_BYTES);
@@ -37,8 +44,9 @@ function readTail(path) {
   try {
     const buffer = Buffer.alloc(size - start);
     readSync(fd, buffer, 0, buffer.length, start);
-    const text = buffer.toString("utf8");
-    return start > 0 ? text.slice(text.indexOf("\n") + 1) : text;
+    if (start === 0) return { text: buffer.toString("utf8"), start: 0 };
+    const cut = buffer.indexOf(10) + 1;
+    return { text: buffer.subarray(cut).toString("utf8"), start: start + cut };
   } finally {
     closeSync(fd);
   }
@@ -59,11 +67,19 @@ export function summarizeTranscript(path, { cwd = null, prompts = 3, files = 10 
   if (!path || !existsSync(path)) return null;
   const asks = [];
   const touched = [];
-  const ask = (text) => {
+  // Everything the user said in the tail, with its line there, for the explicit "remember" capture.
+  const said = [];
+  let at = 0;
+  const ask = (raw) => {
+    // Text the user marked <private>…</private> never reaches a note or a proposal.
+    const text = stripPrivate(raw).text;
     const clean = text.replace(/\s+/g, " ").trim();
     // Injected context (environment, AGENTS.md, caveats) is not something the user asked.
     // Codex writes a user message twice (response_item and event_msg); the copies sit next to each other.
-    if (clean && !clean.startsWith("<") && !clean.startsWith("Caveat:") && asks.at(-1) !== clean) asks.push(clean);
+    if (clean && !clean.startsWith("<") && !clean.startsWith("Caveat:") && asks.at(-1) !== clean) {
+      asks.push(clean);
+      said.push({ line: at, text });
+    }
   };
   const touch = (file) => {
     // Shown with forward slashes on every system, relative to the project when inside it.
@@ -73,7 +89,9 @@ export function summarizeTranscript(path, { cwd = null, prompts = 3, files = 10 
   const patched = (patch) => {
     for (const match of patch.matchAll(/^\*\*\* (?:Add|Update) File: (.+)$/gm)) touch(match[1].trim());
   };
-  for (const line of readTail(path).split("\n")) {
+  const tail = readTail(path);
+  for (const line of tail.text.split("\n")) {
+    at += 1;
     if (!line.trim()) continue;
     let entry;
     try {
@@ -122,7 +140,7 @@ export function summarizeTranscript(path, { cwd = null, prompts = 3, files = 10 
     }
   }
   if (asks.length === 0 && touched.length === 0) return null;
-  return { asks: asks.slice(-prompts), files: touched.slice(-files) };
+  return { asks: asks.slice(-prompts), files: touched.slice(-files), said, tail_start: tail.start };
 }
 
 function clip(text, max) {
@@ -312,6 +330,8 @@ export function runHook(dir, event, input = {}, { maxChars = DEFAULT_BRIEF_CHARS
         if (event === "session-end") note(dir, input, (s) => (s.ended_at = new Date().toISOString()));
         const summary = summarizeTranscript(input.transcript_path, { cwd: input.cwd ?? null });
         if (!summary) return "";
+        // "Remember that …", "from now on …": proposed for review, never stored without a person.
+        captureRemembers(dir, summary.said, { transcript: input.transcript_path, session: input.session_id, tailStart: summary.tail_start });
         const reason = event === "pre-compact" ? `compaction (${input.trigger ?? "auto"})` : "the end of a session";
         const written = handoffText(summary, reason, { git: gitStatus(cwd) });
         if (!written) return "";
@@ -321,6 +341,24 @@ export function runHook(dir, event, input = {}, { maxChars = DEFAULT_BRIEF_CHARS
           // a refused note (for example one over the size limit) must not break the agent
         }
         return "";
+      }
+      case "pre-tool": {
+        // Before a file is changed: the memories anchored to that file, each once per session.
+        // Without a session id nothing could be remembered and every edit would repeat them, so
+        // nothing is given. The answer is the hook's JSON form: plain output of this event does not
+        // reach the model. No permission decision is made; the tool call goes on as it would.
+        if (typeof input.tool_name === "string" && !FILE_TOOLS.includes(input.tool_name)) return "";
+        const file = input.tool_input?.file_path ?? input.tool_input?.notebook_path;
+        if (typeof file !== "string" || !sessionKey(input.session_id)) return "";
+        const found = recallForFile(dir, file, { cwd, exclude: [...readPins(dir), ...safeGiven(dir, input)] });
+        if (found.hits.length === 0) return "";
+        note(dir, input, (s) => {
+          s.given = [...s.given, ...found.hits];
+          remember(s, input);
+        });
+        const context = fence(found.text);
+        logShown(dir, { event: "pre-tool", ids: found.hits, chars: context.length, session: input.session_id });
+        return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: context } });
       }
       default:
         return "";
