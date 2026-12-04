@@ -137,7 +137,7 @@ test("a usage error is two lines: the message and a pointer to --help (#71)", as
   for (const [args, message] of [
     [["serch", "postgres"], /Unknown command "serch"/],
     [["frobnicate"], /Unknown command "frobnicate"/],
-    [["feedback", "x", "--signal", "bad"], /signal must be one of/],
+    [["feedback", "x", "--signal", "bad"], /--signal must be one of helpful, stale, wrong, not "bad"\./],
     [["forget", "db-choice"], /forget needs --reason/],
   ]) {
     const { io, err } = harness();
@@ -296,8 +296,8 @@ test("help with an unknown command is a usage error, exit 2 (#77)", async () => 
 test("a wrong option value is a usage error, a store problem stays 1", async () => {
   const dir = freshDir();
   const cases = [
-    [["feedback", "db-choice", "--signal", "bad", "--dir", dir], /signal must be one of/],
-    [["handoff", "leave", "--text", "hi", "--expires-days", "abc", "--dir", dir], /expires-days must be a whole number/],
+    [["feedback", "db-choice", "--signal", "bad", "--dir", dir], /--signal must be one of helpful, stale, wrong, not "bad"\./],
+    [["handoff", "leave", "--text", "hi", "--expires-days", "abc", "--dir", dir], /--expires-days must be a whole number from 1 to 90, not "abc"\./],
     [["list", "--kind", "bogus", "--dir", dir], /unknown kind/],
     [["search", "x", "--source-type", "bogus", "--dir", dir], /unknown source type/],
   ];
@@ -318,7 +318,7 @@ test("number options accept plain digits only, not what Number() coerces", async
     [["search", "x", "--limit", "0x5", "--dir", dir], /--limit must be a whole number/],
     [["entities", "--limit", " 3 ", "--dir", dir], /--limit must be a whole number/],
     [["brief", "--max-chars", "1e3", "--dir", dir], /--max-chars must be a whole number/],
-    [["handoff", "leave", "--text", "hi", "--expires-days", "1e1", "--dir", dir], /expires-days must be a whole number/],
+    [["handoff", "leave", "--text", "hi", "--expires-days", "1e1", "--dir", dir], /--expires-days must be a whole number from 1 to 90, not "1e1"\./],
   ];
   for (const [args, message] of cases) {
     const { io, err } = harness();
@@ -336,7 +336,7 @@ test("a negative number gets the option's range, not Node's ambiguous-argument t
     [["shown", "--limit", "-3", "--dir", dir], "--limit must be a whole number from 1 to 1000"],
     [["ui", "--port", "-5", "--dir", dir], "--port must be a whole number from 0 to 65535"],
     [["brief", "--max-chars", "-300", "--dir", dir], "--max-chars must be a whole number from 300 to 20000"],
-    [["handoff", "leave", "--text", "hi", "--expires-days", "-1", "--dir", dir], "expires-days must be a whole number from 1 to 90."],
+    [["handoff", "leave", "--text", "hi", "--expires-days", "-1", "--dir", dir], "--expires-days must be a whole number from 1 to 90, not \"-1\"."],
     [["search", "pnpm", "--limit", "-1.5", "--dir", dir], "--limit must be a whole number from 1 to 100"],
   ];
   for (const [args, message] of cases) {
