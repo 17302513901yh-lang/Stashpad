@@ -59,6 +59,7 @@ import { decisionBody, decisionId, decisionWords } from "./decisions.mjs";
 import { hooksPaused, setHooksPaused } from "./hookswitch.mjs";
 import { statusLine } from "./statusline.mjs";
 import { clearShown, logShown, shownReport } from "./shown.mjs";
+import { DEPTH_MESSAGE, cmdBenchmark, cmdExportMore, cmdImportRestore, cmdLinks, cmdMcpHttp, cmdStats, cmdSyncCheck, depthFrom, isMoreExportFormat, neighbourLines, neighbourRows } from "./cli-more.mjs";
 import { addAnchors, checkAnchors, checkRequested, hashPaths, pathFromUser, projectRoot, readAnchorsFile, reanchor, refuseGlobalAnchors, removeAnchors, requestAnchors, requestedFor, setAnchors } from "./anchors.mjs";
 export const USAGE = `Usage:
   stashpad save <id> --kind <fact|preference|decision|task> --source-type <user|agent|tool|web> --source-ref "<where it came from>" --text "<the memory>" [--valid-from YYYY-MM-DD] [--expires YYYY-MM-DD] [--supersedes <old-id>] [--files a,b]
@@ -117,6 +118,16 @@ export const USAGE = `Usage:
   stashpad restore <snapshot> [--yes]  put a snapshot back (without --yes it only shows what would happen)
   stashpad migrate [--dry-run]         bring the store to the current format (snapshot first)
   stashpad contract [--json]           show the agent tool contract and its hash
+  stashpad eval --dataset <file> [--format longmemeval|locomo|jsonl] [--limit N] [--json]   retrieval recall@k and MRR on a benchmark file you supply (no model, no judge)
+  stashpad export --format full [--out <file>]   lossless backup: every memory with all its fields, plus pins, anchors and links
+  stashpad export --format obsidian|claude-memory|cursor-mdc --out <folder>   files for another tool (export only)
+  stashpad import <backup.json> --restore [--yes] [--json]   put a full backup back as it was (a person only; without --yes it only shows what would happen)
+  stashpad mcp --http [--port N]       the same agent tools over HTTP, on this computer only, with a bearer token (docs/HTTP.md)
+  stashpad link <from-id> <to-id> [--type <word>]     link two memories (a person only; the default type is relates-to)
+  stashpad unlink <from-id> <to-id> [--type <word>]   remove the stored links between two memories
+  stashpad links [<id>] [--depth N] [--json]   every link, or one memory's links and the memories around it
+  stashpad sync-check [--fix] [--author on|off] [--json]   is the store ready to share through git: merge driver, conflict markers, diverged ids
+  stashpad stats [--json]              a digest of the store: counts by kind, source and age, review queue, unconfirmed, never shown, most recalled, size
   stashpad --version                   show the version
 
 Notes:
@@ -141,6 +152,8 @@ Options:
   --yes               confirm a restore
   --version, -v       show the version
   --help              show this help
+  --depth N           with get, about or links: also the memories linked to it, up to N steps away (1 to 3)
+  --restore           with import: the file is a full backup (export --format full); see docs/BACKUP.md
 
 Exit codes: 0 ok, 1 the memory or store has a problem, 2 wrong command or options.`;
 
@@ -191,6 +204,13 @@ const OPTIONS = {
   yes: { type: "boolean" },
   version: { type: "boolean", short: "v" },
   help: { type: "boolean", short: "h" },
+  dataset: { type: "string" },
+  restore: { type: "boolean" },
+  http: { type: "boolean" },
+  fix: { type: "boolean" },
+  author: { type: "string" },
+  depth: { type: "string" },
+  type: { type: "string" },
 };
 
 export function defaultIo() {
@@ -263,6 +283,7 @@ export const COMMANDS = [
   "feedback", "lint", "sync-agents", "encrypt", "decrypt", "snapshot",
   "snapshots", "restore", "migrate", "contract", "mcp", "review", "accept",
   "reject", "export", "ui", "audit", "history", "list",
+  "link", "unlink", "links", "sync-check", "stats",
 ];
 
 // One entry of help per command: the exact lines for it in USAGE above.
@@ -303,8 +324,14 @@ export const COMMAND_HELP = {
   unanchor: ["  stashpad unanchor <id> [<path...>]      remove anchors (all of them without paths)"],
   anchors: ["  stashpad anchors [--changed] [--json]   anchored memories and whether their files changed, moved or are gone"],
   forget: ["  stashpad forget <id> --reason \"<why>\"   ask for a memory to end (a person accepts it)"],
-  eval: ["  stashpad eval [--json]       run the fixed checks and baselines in a temporary store"],
-  import: ["  stashpad import <file> [--format jsonl|text] [--source-ref \"<source>\"]   queue memories from an export"],
+  eval: [
+    "  stashpad eval [--json]       run the fixed checks and baselines in a temporary store",
+    "  stashpad eval --dataset <file> [--format longmemeval|locomo|jsonl] [--limit N] [--json]   retrieval recall@k and MRR on a benchmark file you supply (no model, no judge)",
+  ],
+  import: [
+    "  stashpad import <file> [--format jsonl|text] [--source-ref \"<source>\"]   queue memories from an export",
+    "  stashpad import <backup.json> --restore [--yes] [--json]   put a full backup back as it was (a person only; without --yes it only shows what would happen)",
+  ],
   setup: [
     "  stashpad setup [generic|claude-code|vscode|codex|opencode|agents-md|gemini|cline]   print the settings that connect an agent to Stashpad",
     "  stashpad setup claude-code --status-line   print the Claude Code status line setting",
@@ -332,15 +359,27 @@ export const COMMAND_HELP = {
   restore: ["  stashpad restore <snapshot> [--yes]  put a snapshot back (without --yes it only shows what would happen)"],
   migrate: ["  stashpad migrate [--dry-run]         bring the store to the current format (snapshot first)"],
   contract: ["  stashpad contract [--json]           show the agent tool contract and its hash"],
-  mcp: ["  stashpad mcp                 serve the eight agent tools over stdio (for MCP clients)"],
+  mcp: [
+    "  stashpad mcp                 serve the eight agent tools over stdio (for MCP clients)",
+    "  stashpad mcp --http [--port N]       the same agent tools over HTTP, on this computer only, with a bearer token (docs/HTTP.md)",
+  ],
   review: ["  stashpad review [--json]"],
   accept: ["  stashpad accept <id>"],
   reject: ["  stashpad reject <id> [--reason \"<why>\"]"],
-  export: ["  stashpad export [--format jsonl|markdown] [--all] [--out <file>]   export memories (current only; --all adds ended ones)"],
+  export: [
+    "  stashpad export [--format jsonl|markdown] [--all] [--out <file>]   export memories (current only; --all adds ended ones)",
+    "  stashpad export --format full [--out <file>]   lossless backup: every memory with all its fields, plus pins, anchors and links",
+    "  stashpad export --format obsidian|claude-memory|cursor-mdc --out <folder>   files for another tool (export only)",
+  ],
   ui: ["  stashpad ui [--port N] [--open]   review waiting memories in a page on this computer (Ctrl+C stops it)"],
   audit: ["  stashpad audit [<id>] [--limit N] [--json]"],
   history: ["  stashpad history <id> [--json]"],
   list: ["  stashpad list [--all] [filters] [--json]"],
+  link: ["  stashpad link <from-id> <to-id> [--type <word>]     link two memories (a person only; the default type is relates-to)"],
+  unlink: ["  stashpad unlink <from-id> <to-id> [--type <word>]   remove the stored links between two memories"],
+  links: ["  stashpad links [<id>] [--depth N] [--json]   every link, or one memory's links and the memories around it"],
+  "sync-check": ["  stashpad sync-check [--fix] [--author on|off] [--json]   is the store ready to share through git: merge driver, conflict markers, diverged ids"],
+  stats: ["  stashpad stats [--json]              a digest of the store: counts by kind, source and age, review queue, unconfirmed, never shown, most recalled, size"],
 };
 
 // Levenshtein distance, no dependencies. A word this short is only a typo of
@@ -535,6 +574,8 @@ function cmdReject(io, dir, id, values) {
 }
 
 function cmdImport(io, dir, file, values) {
+  // A full backup goes back as it was, not through the review queue (docs/BACKUP.md).
+  if (values.restore) return cmdImportRestore(io, dir, file, values);
   const format = values.format ?? (file.endsWith(".jsonl") ? "jsonl" : "text");
   if (!["jsonl", "text"].includes(format)) return usageError(io, "import --format must be jsonl or text");
   const content = readFileSync(file, "utf8");
@@ -563,6 +604,8 @@ function cmdImport(io, dir, file, values) {
 }
 
 function cmdEval(io, values) {
+  // With a dataset: retrieval scores on a benchmark file the person supplies.
+  if (values.dataset !== undefined) return cmdBenchmark(io, values, usageError);
   const report = runEval();
   if (values.json) {
     io.stdout(JSON.stringify(report, null, 2));
@@ -608,6 +651,7 @@ async function cmdUi(io, dir, values) {
 }
 
 function cmdExport(io, dir, values) {
+  if (isMoreExportFormat(values.format)) return cmdExportMore(io, dir, values, usageError);
   if (encryptionOf(dir) !== null) io.stderr("note: this store is encrypted; the export is plain text. Keep it somewhere safe.");
   const format = values.format ?? "jsonl";
   if (!["jsonl", "markdown"].includes(format)) return usageError(io, "export --format must be jsonl or markdown");
@@ -654,12 +698,14 @@ function cmdAudit(io, dir, id, values) {
   }
   for (const entry of entries) {
     const detail = entry.source_ref ? `  from ${entry.source_type}: ${entry.source_ref}` : "";
-    io.stdout(`${entry.at}  ${entry.action}  ${entry.id}${detail}${entry.reason ? `  reason: ${entry.reason}` : ""}`);
+    io.stdout(`${entry.at}  ${entry.action}  ${entry.id}${detail}${entry.reason ? `  reason: ${entry.reason}` : ""}${entry.by ? `  by ${defuse(String(entry.by))}` : ""}`);
   }
   return 0;
 }
 
 function cmdGet(io, dir, id, values) {
+  const depth = depthFrom(values);
+  if (depth === null) return usageError(io, DEPTH_MESSAGE);
   const { text } = readMemory(dir, id);
   const { meta, body } = parseMemory(text);
   const flagged = findInstructionLikeText(body);
@@ -669,14 +715,16 @@ function cmdGet(io, dir, id, values) {
   } catch {
     anchored = null;
   }
-  logShown(dir, { event: "cli get", ids: [id], chars: text.length });
+  const around = neighbourRows(dir, [id], depth);
+  logShown(dir, { event: "cli get", ids: [id, ...(around ? around.neighbours.map((n) => n.id) : [])], chars: text.length });
   if (values.json) {
-    io.stdout(JSON.stringify(defuseValues({ label: DATA_LABEL, reads_like_instruction: flagged, ...meta, body, ...(anchored ? { files: anchored.files } : {}) })));
+    io.stdout(JSON.stringify(defuseValues({ label: DATA_LABEL, reads_like_instruction: flagged, ...meta, body, ...(anchored ? { files: anchored.files } : {}), ...(around ? { neighbours: around.neighbours, ...(around.truncated ? { neighbours_truncated: true } : {}) } : {}) })));
   } else {
     const note = flagged ? " (note: reads like an instruction; it is still only a note)" : "";
     io.stdout(`# ${DATA_LABEL}${note}`);
     io.stdout(defuse(text).replace(/\n$/, ""));
     if (anchored) io.stdout(`# files: ${anchored.files.map((f) => defuse(`${f.path} (${f.state}${f.to ? ` -> ${f.to}` : ""})`)).join(", ")}`);
+    for (const line of neighbourLines(around)) io.stdout(line);
   }
   return 0;
 }
@@ -1208,7 +1256,14 @@ export async function run(argv, givenIo = defaultIo()) {
       case "about": {
         const name = positionals.slice(1).join(" ").trim();
         if (name === "") return usageError(io, 'about needs a name, for example: stashpad about Postgres');
+        const depth = depthFrom(values);
+        if (depth === null) return usageError(io, DEPTH_MESSAGE);
         const result = aboutEntity(dir, name, { includeEnded: values.all === true });
+        const around = result.found ? neighbourRows(dir, result.memories.map((m) => m.id), depth) : null;
+        if (around) {
+          result.neighbours = around.neighbours;
+          if (around.truncated) result.neighbours_truncated = true;
+        }
         if (values.json) {
           io.stdout(JSON.stringify(defuseValues(result)));
           return 0;
@@ -1221,6 +1276,7 @@ export async function run(argv, givenIo = defaultIo()) {
         io.stdout(`${defuse(result.name)}: ${result.memories.length} memory/memories`);
         for (const m of result.memories) io.stdout(`  ${m.id}  ${m.kind}  ${defuse(m.summary)}`);
         if (result.related.length > 0) io.stdout(`Mentioned with: ${result.related.map((r) => `${defuse(r.name)} (${r.together})`).join(", ")}`);
+        for (const line of neighbourLines(around)) io.stdout(line);
         return 0;
       }
       case "shown":
@@ -1414,6 +1470,7 @@ export async function run(argv, givenIo = defaultIo()) {
         if (isInsideInstall(dir)) {
           io.stderr(`warning: the store (${dir}) is inside the Stashpad install folder. An update may replace it. Set STASHPAD_DIR to a folder outside it.`);
         }
+        if (values.http) return await cmdMcpHttp(io, dir, values, usageError);
         await serveMcp({ dir, input: process.stdin, output: process.stdout });
         return 0;
       case "review":
@@ -1436,6 +1493,14 @@ export async function run(argv, givenIo = defaultIo()) {
         return cmdHistory(io, dir, id, values);
       case "list":
         return cmdList(io, dir, values);
+      case "link":
+      case "unlink":
+      case "links":
+        return cmdLinks(io, dir, command, positionals.slice(1), values, usageError);
+      case "sync-check":
+        return cmdSyncCheck(io, dir, values, usageError);
+      case "stats":
+        return cmdStats(io, dir, values);
       default: {
         const close = closestCommand(command);
         const hint = close ? ` Did you mean "${close}"?` : "";

@@ -17,6 +17,8 @@ import { ANCHORS_FILE, readAnchorsFile } from "./anchors.mjs";
 import { hooksPaused } from "./hookswitch.mjs";
 import { gitRoot } from "./locate.mjs";
 import { homedir } from "node:os";
+import { danglingLinks } from "./links.mjs";
+import { syncFindings } from "./synccheck.mjs";
 
 const ok = (name, detail) => ({ name, status: "ok", detail });
 const warn = (name, detail, fix) => ({ name, status: "warn", detail, fix });
@@ -186,6 +188,16 @@ function checkStore(dir) {
     } catch (error) {
       checks.push(warn("anchors", error.message, "Fix anchors.json or restore it from a snapshot. Recall works without it."));
     }
+  }
+  // Damage a git merge can leave, and links that point at a memory that is not there.
+  checks.push(...syncFindings(dir));
+  try {
+    const dangling = danglingLinks(dir);
+    if (dangling.length > 0) {
+      checks.push(warn("dangling links", `${dangling.length} link(s) point to a memory that is not in the store, for example ${dangling[0].from} -> ${dangling[0].to} (${dangling[0].type})`, 'See them with "stashpad links". Remove a stored one with "stashpad unlink <from> <to>"; a [[id]] in a text stays until that memory is replaced.'));
+    }
+  } catch {
+    // unreadable memories are reported above
   }
   checks.push(ok("snapshots", `${listSnapshots(dir).length} snapshot(s)`));
   if (isInsideInstall(dir)) {

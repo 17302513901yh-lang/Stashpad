@@ -13,6 +13,7 @@ import { withStoreLock } from "./lock.mjs";
 import { keyFor, readData, sealFor, sealLine } from "./vault.mjs";
 import { DATA_LABEL, MAX_TEXT_CHARS, findHiddenCharacters, findInstructionLikeText, findSecrets } from "./security.mjs";
 import { prepareForWrite } from "./safety.mjs";
+import { stripPrivate } from "./private.mjs";
 
 export const HANDOFFS = "handoffs";
 export const DEFAULT_EXPIRES_DAYS = 7;
@@ -103,6 +104,10 @@ export function createHandoff(dir, { text, origin = "manual", from = null, expir
   return withStoreLock(dir, () => {
     keyFor(dir);
     prepareForWrite(dir);
+    // Text inside <private>…</private> is dropped before anything is checked or stored.
+    const cut = stripPrivate(text);
+    if (cut.removed > 0 && cut.text === "") throw new StoreError("handoff not saved: nothing is left after the <private> text was removed.");
+    text = cut.text;
     checkText(text);
     if (origin !== "manual" && origin !== "auto") throw new StoreError("origin must be manual or auto.");
     if (!Number.isInteger(expiresDays) || expiresDays < 1 || expiresDays > 90) throw new StoreError("expires-days must be a whole number from 1 to 90.");
@@ -125,7 +130,7 @@ export function createHandoff(dir, { text, origin = "manual", from = null, expir
     }
     write(dir, record);
     audit(dir, { action: "handoff-create", id, origin, replaced });
-    return { id, state: "open", origin, expires_at: record.expires_at, replaced };
+    return { id, state: "open", origin, expires_at: record.expires_at, replaced, ...(cut.removed > 0 ? { private_removed: cut.removed } : {}) };
   });
 }
 

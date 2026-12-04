@@ -49,12 +49,12 @@ function sendJson(res, status, value) {
   send(res, status, "application/json; charset=utf-8", JSON.stringify(value));
 }
 
-function hostAllowed(req, port) {
+export function hostAllowed(req, port) {
   const host = req.headers.host;
   return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
 }
 
-function originAllowed(origin, port) {
+export function originAllowed(origin, port) {
   return origin === undefined || origin === `http://127.0.0.1:${port}` || origin === `http://localhost:${port}`;
 }
 

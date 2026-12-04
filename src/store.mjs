@@ -39,6 +39,8 @@ import { keyFor, openLine, readMemoryData, sealAt, sealLine, storeAccess } from 
 import { gateReason, relatedTo, similarity } from "./gate.mjs";
 import { autoSnapshot, prepareForWrite } from "./safety.mjs";
 import { settleRequested } from "./anchors.mjs";
+import { auditAuthor } from "./author.mjs";
+import { PRIVATE_REFUSAL, hasPrivate } from "./private.mjs";
 
 export { StoreError };
 
@@ -85,7 +87,7 @@ export function filePath(dir, id) {
   return join(dir, `${id}.md`);
 }
 
-function renderMemory(meta, body) {
+export function renderMemory(meta, body) {
   const lines = ["---"];
   for (const key of REQUIRED_KEYS) {
     const value = meta[key];
@@ -97,7 +99,7 @@ function renderMemory(meta, body) {
 
 function appendAudit(dir, entry) {
   mkdirSync(dir, { recursive: true });
-  appendLine(join(dir, AUDIT), sealLine(dir, JSON.stringify({ at: new Date().toISOString(), ...entry })));
+  appendLine(join(dir, AUDIT), sealLine(dir, JSON.stringify({ at: new Date().toISOString(), ...auditAuthor(dir), ...entry })));
 }
 
 // Every audit entry that can be read, oldest first, and how many lines could not be read (cut
@@ -164,6 +166,7 @@ function buildMemory(input, today) {
   if (findHiddenCharacters(`${text}\n${sourceRef}`).length > 0) {
     throw new StoreError("not saved: the text holds invisible characters (zero-width or direction controls). Remove them.");
   }
+  if (hasPrivate(`${text}\n${sourceRef}`)) throw new StoreError(PRIVATE_REFUSAL);
   const secrets = findSecrets(`${text}\n${sourceRef}`);
   if (secrets.length > 0) {
     throw new StoreError(

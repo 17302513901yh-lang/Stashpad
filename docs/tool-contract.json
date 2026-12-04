@@ -18,6 +18,7 @@
         "id"
       ],
       "arguments": [
+        "depth",
         "id"
       ]
     },
@@ -25,7 +26,8 @@
       "name": "stashpad_recent",
       "required": [],
       "arguments": [
-        "limit"
+        "limit",
+        "stats"
       ]
     },
     {
@@ -53,6 +55,7 @@
         "name"
       ],
       "arguments": [
+        "depth",
         "name"
       ]
     },
@@ -92,5 +95,5 @@
       ]
     }
   ],
-  "hash": "ebaa561ab2f9f0cb4cd0c3f630d2c3e475e0b68e44f70634065a8490e430f8a7"
+  "hash": "46e6a0e63ba18b1148dc8a2d4b18e2b4ccabe192bae4cb7252a8fb42edd4373a"
 }

@@ -22,6 +22,30 @@ Inside it, a tag that could pass for the agent app's own text (`</system-reminde
 
 The Claude Code plugin in this repository wires all four (`hooks/hooks.json`). The automatic handoff reads the end of the Claude Code transcript (`transcript_path`); other agents can pass the same JSON from their own hooks, or leave a note themselves with `stashpad handoff leave`.
 
+## "Remember that …": proposed, never stored by itself
+
+When you tell the agent to remember something, the `pre-compact` and `session-end` hooks pick that sentence out of
+the session and put it in the review queue. Fixed rules, no model. A sentence counts when it starts with:
+
+| English | Dutch |
+|---|---|
+| `remember that …`, `remember: …`, `remember to …`, `keep in mind that …` | `onthoud dat …`, `onthoud: …` |
+| `from now on …` | `vanaf nu …` |
+| `always …`, `never …` | `altijd …`, `nooit …` |
+
+("please", "ok," and the like in front are fine. Questions, "never mind" and sentences where the word comes later,
+such as "I never liked it", are not captured.)
+
+Each one becomes a waiting `preference` with the id `remember-<hash>` and a `source_ref` that names the transcript
+file and the line the sentence is on. Nothing is searchable until you accept it (`stashpad review`), and it is
+flagged when it reads like an instruction, like every other waiting write. Only what the user typed is read: not
+the agent's answers, not tool output.
+
+- At most 3 proposals per session.
+- The same sentence is proposed once: not again after compaction, and not again after you rejected it.
+- A sentence with a secret is refused by the normal save path. Text inside `<private>…</private>` is never read.
+- `stashpad hooks off` stops this together with the other hooks.
+
 ## Pause, status line, doctor
 
 ```bash
