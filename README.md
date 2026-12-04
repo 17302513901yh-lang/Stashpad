@@ -138,7 +138,9 @@ Eight tools: `stashpad_search`, `stashpad_get`, `stashpad_recent`, `stashpad_abo
 ```bash
 stashpad eval                          # 40 notes, 33 queries (English and Dutch), safety checks; no language model is called. Paraphrased questions are measured too (about 2 of 3 found): word search misses some rewordings, and that is reported openly.
 stashpad import notes.jsonl            # queue memories from an export; they wait for review
-stashpad export --out memories.jsonl   # back up current memories as JSON Lines (--all adds ended ones)
+stashpad export --out memories.jsonl   # current memories as JSON Lines, for a script or another store (--all adds ended ones)
+stashpad export --format full --out backup.json   # a backup that restores exactly: all fields, ended memories, pins, anchors, links
+stashpad import backup.json --restore  # put that backup back as it was (shows what it would do; --yes does it)
 stashpad save <id> --kind fact --source-type user --source-file notes.txt --text "..."   # keeps a copy of the raw source
 ```
 
@@ -180,6 +182,10 @@ Imports come in as JSON Lines (`id`, `kind`, `text`, optional `valid_from`, `sou
 - [Use with any agent](docs/ANY-AGENT.md)
 - [Updating safely: snapshots, restore, migrate](docs/UPDATING.md)
 - [Memory file format](docs/FORMAT.md)
+- [Backup, restore and exports for Obsidian, Claude Code and Cursor](docs/BACKUP.md)
+- [Sharing a store through git](docs/TEAM.md)
+- [The agent tools over HTTP](docs/HTTP.md)
+- [Retrieval scores on public benchmarks](docs/BENCHMARKS.md)
 - [Search backend decision](docs/decisions/search-backend.md)
 - [No vector search for now](docs/decisions/vectors.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md). Code is ported with `npm run port`, which refuses any license except MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause and ISC.

@@ -68,6 +68,14 @@ graph LR
 | `git.mjs` | The little Stashpad asks git: the branch, and which files are not committed. |
 | `sessions.mjs`, `shown.mjs` | Per-session hook state; what Stashpad already put in front of an agent. |
 | `setup.mjs`, `statusline.mjs` | The settings that connect an agent client; the one-line status bar for an agent app. |
+| `cli-more.mjs` | The commands added after 0.4 (`sync-check`, `link`, `links`, `stats`, the benchmark runner, backup and exports); `cli.mjs` dispatches to it. |
+| `links.mjs` | Typed links between memories (`links.json`), `[[id]]` mentions in a text, and the memories around one. |
+| `backup.mjs`, `vendor.mjs` | The lossless backup and its restore (`export --format full`, `import --restore`); export-only files for Obsidian, Claude Code and Cursor. |
+| `benchmark.mjs` | `stashpad eval --dataset`: retrieval recall@k and MRR on a benchmark file the person supplies. |
+| `synccheck.mjs`, `author.mjs` | `stashpad sync-check`: git merge settings, conflict markers, diverged ids; the optional author on audit lines. |
+| `remember.mjs`, `private.mjs` | "Remember that …" sentences proposed for review by the session hooks; `<private>` spans that are never stored. |
+| `mcp-http.mjs` | The same agent tools over HTTP on 127.0.0.1 with a bearer token (`stashpad mcp --http`). |
+| `stats.mjs` | `stashpad stats`: one digest of a store, built from what the other modules know. |
 
 ## A store folder
 
@@ -84,6 +92,7 @@ graph LR
   synonyms.json         optional word groups for search
   pins.json             pinned memory ids (a person only)
   anchors.json          files each memory is about, with their hashes (docs/FORMAT.md)
+  links.json            typed links between memories (a person only; docs/FORMAT.md)
   .stashpad-store.json  format marker
   .sessions/            hook state per agent session (ids only, git-ignored, pruned after 7 days),
                         and shown.jsonl: which memory ids were shown to an agent, and how many characters

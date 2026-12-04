@@ -18,6 +18,8 @@ import { giveFeedback } from "./feedback.mjs";
 import { checkAnchors, checkRequested, refuseGlobalAnchors, requestAnchors } from "./anchors.mjs";
 import { logShown } from "./shown.mjs";
 import { decisionBody } from "./decisions.mjs";
+import { MAX_DEPTH, clampDepth, neighboursOf } from "./links.mjs";
+import { storeStats } from "./stats.mjs";
 
 const PROTOCOL_VERSION = "2024-11-05";
 const SERVER_INFO = { name: "stashpad", version: VERSION };
@@ -46,7 +48,10 @@ export const TOOLS = [
     description: "Read one memory by id, with its source, dates and text, and whether the files it is anchored to changed since it was saved.",
     inputSchema: {
       type: "object",
-      properties: { id: { type: "string", description: "The memory id from stashpad_search." } },
+      properties: {
+        id: { type: "string", description: "The memory id from stashpad_search." },
+        depth: { type: "integer", minimum: 0, maximum: MAX_DEPTH, description: "Also return the memories linked to it ([[id]] in a text, or a stored link), this many steps away (default 0: none)." },
+      },
       required: ["id"],
     },
   },
@@ -56,7 +61,10 @@ export const TOOLS = [
     description: "List the current memories, newest first.",
     inputSchema: {
       type: "object",
-      properties: { limit: { type: "integer", minimum: 1, maximum: 50, description: "Most rows (default 10)." } },
+      properties: {
+        limit: { type: "integer", minimum: 1, maximum: 50, description: "Most rows (default 10)." },
+        stats: { type: "boolean", description: "Also return a digest of the store: counts by kind, source and age, the review queue, unconfirmed and never-shown memories." },
+      },
     },
   },
   {
@@ -91,7 +99,10 @@ export const TOOLS = [
       "Everything stored about one thing (a name, tool or file): the memories that mention it and what is mentioned with it.",
     inputSchema: {
       type: "object",
-      properties: { name: { type: "string", description: "The thing, for example 'Postgres' or 'src/cli.mjs'." } },
+      properties: {
+        name: { type: "string", description: "The thing, for example 'Postgres' or 'src/cli.mjs'." },
+        depth: { type: "integer", minimum: 0, maximum: MAX_DEPTH, description: "Also return the memories linked to the ones found, this many steps away (default 0: none)." },
+      },
       required: ["name"],
     },
   },
@@ -191,14 +202,17 @@ function callTool(name, args, dir) {
         } catch {
           anchored = null;
         }
+        // Linked memories, when asked for: nearest first, each with the link that led to it.
+        const around = clampDepth(args.depth) > 0 ? neighboursOf(dir, meta.id, args.depth) : null;
         const reply = jsonResult({
           label: DATA_LABEL,
           reads_like_instruction: findInstructionLikeText(body),
           ...meta,
           body,
           ...(anchored ? { files: anchored.files } : {}),
+          ...(around ? { neighbours: around.neighbours, ...(around.truncated ? { neighbours_truncated: true } : {}) } : {}),
         });
-        logShown(dir, { event: "mcp get", ids: [meta.id], chars: reply.content[0].text.length });
+        logShown(dir, { event: "mcp get", ids: [meta.id, ...(around ? around.neighbours.map((n) => n.id) : [])], chars: reply.content[0].text.length });
         return reply;
       }
       case "stashpad_recent": {
@@ -208,7 +222,9 @@ function callTool(name, args, dir) {
         const newest = [...rows]
           .sort((a, b) => (a.created_at === b.created_at ? a.id.localeCompare(b.id) : a.created_at < b.created_at ? 1 : -1))
           .slice(0, limit);
-        const reply = jsonResult({ label: DATA_LABEL, memories: newest });
+        const digest = args.stats === true ? storeStats(dir, { disk: false }) : null;
+        if (digest) delete digest.store;
+        const reply = jsonResult({ label: DATA_LABEL, memories: newest, ...(digest ? { stats: digest } : {}) });
         logShown(dir, { event: "mcp recent", ids: newest.map((r) => r.id), chars: reply.content[0].text.length });
         return reply;
       }
@@ -239,7 +255,14 @@ function callTool(name, args, dir) {
       }
       case "stashpad_about": {
         requireArgs(name, args, ["name"]);
-        return jsonResult(aboutEntity(dir, String(args.name)));
+        const about = aboutEntity(dir, String(args.name));
+        if (clampDepth(args.depth) > 0 && about.found) {
+          const ids = about.memories.map((m) => m.id);
+          const around = neighboursOf(dir, ids, args.depth);
+          about.neighbours = around.neighbours;
+          if (around.truncated) about.neighbours_truncated = true;
+        }
+        return jsonResult(about);
       }
       case "stashpad_forget": {
         requireArgs(name, args, ["id", "reason"]);
