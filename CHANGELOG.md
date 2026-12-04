@@ -23,6 +23,8 @@
 
 ## 0.5.0
 
+- **`--signal` and `--expires-days` errors name the option and the refused value:** `feedback <id> --signal great`, `feedback --last --signal great` and `handoff leave --expires-days 0` used to print `signal must be one of helpful, stale, wrong.` or `expires-days must be a whole number from 1 to 90.`, without the dashes or the value typed. They now read `--signal must be one of helpful, stale, wrong, not "great".` and `--expires-days must be a whole number from 1 to 90, not "0".`, like `--since`; exit code 2 and the help pointer stay, and the MCP tools keep their wording. Thanks to @gardemia-desing! (#155, #156)
+
 - **`stashpad restore <snapshot>` shows what it would change:** without `--yes` it now lists the memories a restore would bring back, remove, end or give other text, plus changes to waiting writes, handoffs, pins and the anchors, synonyms and feedback files, instead of only "Would put snapshot X back". When nothing differs it says so, and `--json` gives the same as one object. Memories are compared by their opened content, so in an encrypted store an unchanged memory is not listed. The preview writes nothing. Thanks to @Beehtrix! (#24, #154)
 
 - **The README quick start in Spanish** (`docs/README.es.md`): the description, Quickstart, Why Stashpad? and the start and end of a session, following README version 0.4, with a link from the English README. Thanks to @gardemia-desing! (#78, #153)
