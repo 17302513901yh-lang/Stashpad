@@ -95,7 +95,7 @@ test("feedback --last --signal bogus is a usage error whatever the prompt hook g
   put(dir, "db-backup", "The Postgres database is backed up nightly to the NAS.");
   let h = harness();
   assert.equal(await run(["feedback", "--last", "--signal", "bogus", "--dir", dir], h.io), 2, "nothing given: the typo is still a usage error");
-  assert.match(h.err.join("\n"), /signal must be one of helpful, stale, wrong\./);
+  assert.match(h.err.join("\n"), /--signal must be one of helpful, stale, wrong, not "bogus"\./);
   assert.match(h.err.join("\n"), /Run "stashpad --help" for all commands\./);
   assert.equal(readFeedback(dir).length, 0);
 
@@ -103,7 +103,7 @@ test("feedback --last --signal bogus is a usage error whatever the prompt hook g
   assert.equal(lastGiven(dir).ids.length, 2);
   h = harness();
   assert.equal(await run(["feedback", "--last", "--signal", "bogus", "--dir", dir], h.io), 2, "several given: the typo is still a usage error");
-  assert.match(h.err.join("\n"), /signal must be one of helpful, stale, wrong\./);
+  assert.match(h.err.join("\n"), /--signal must be one of helpful, stale, wrong, not "bogus"\./);
   assert.equal(readFeedback(dir).length, 0);
 
   put(dir, "port", "The dev server listens on port 8787 locally.");
@@ -111,7 +111,7 @@ test("feedback --last --signal bogus is a usage error whatever the prompt hook g
   assert.deepEqual(lastGiven(dir).ids, ["port"]);
   h = harness();
   assert.equal(await run(["feedback", "--last", "--signal", "bogus", "--dir", dir], h.io), 2, "one given: the typo is still a usage error");
-  assert.match(h.err.join("\n"), /signal must be one of helpful, stale, wrong\./);
+  assert.match(h.err.join("\n"), /--signal must be one of helpful, stale, wrong, not "bogus"\./);
   assert.equal(readFeedback(dir).length, 0);
 });
 

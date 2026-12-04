@@ -920,7 +920,7 @@ async function cmdHandoff(io, dir, [action, id], values) {
     const text = values.text === "-" ? await io.readStdin() : values.text;
     const days = values["expires-days"] === undefined ? undefined : Number(values["expires-days"]);
     if (days !== undefined && (!isDigitsOnly(values["expires-days"]) || !Number.isInteger(days) || days < 1 || days > 90)) {
-      return usageError(io, "expires-days must be a whole number from 1 to 90.");
+      return usageError(io, `--expires-days must be a whole number from 1 to 90, not "${values["expires-days"]}".`);
     }
     const r = createHandoff(dir, { text, origin: values.auto ? "auto" : "manual", from: values.from ?? null, branch: values.branch ?? null, ...(days === undefined ? {} : { expiresDays: days }) });
     if (values.json) io.stdout(JSON.stringify(r));
@@ -957,7 +957,7 @@ async function cmdHandoff(io, dir, [action, id], values) {
 // --last: the memories the prompt hook gave last. With one, the feedback goes to it; with several,
 // they are listed and the person picks one (no guessing which one was meant).
 function cmdFeedbackLast(io, dir, values) {
-  if (values.signal !== undefined && !SIGNALS.includes(values.signal)) return usageError(io, `signal must be one of ${SIGNALS.join(", ")}.`);
+  if (values.signal !== undefined && !SIGNALS.includes(values.signal)) return usageError(io, `--signal must be one of ${SIGNALS.join(", ")}, not "${values.signal}".`);
   const last = lastGiven(dir);
   if (last === null) {
     io.stdout("The prompt hook has not given any memory yet (or its session files are gone after 7 days).");
@@ -978,7 +978,7 @@ function cmdFeedbackLast(io, dir, values) {
 
 function cmdFeedback(io, dir, id, values) {
   if (values.signal === undefined) return usageError(io, "feedback needs --signal helpful, stale or wrong.");
-  if (!SIGNALS.includes(values.signal)) return usageError(io, `signal must be one of ${SIGNALS.join(", ")}.`);
+  if (!SIGNALS.includes(values.signal)) return usageError(io, `--signal must be one of ${SIGNALS.join(", ")}, not "${values.signal}".`);
   const r = giveFeedback(dir, id, { signal: values.signal, note: values.note ?? null, by: values.by ?? null });
   if (values.json) io.stdout(JSON.stringify(r));
   else io.stdout(`Noted: ${id} is ${r.signal}.${r.forget_request && !r.forget_request.error ? " An ending request waits in review." : ""}${r.forget_request?.error ? ` (No ending request: ${r.forget_request.error})` : ""}`);
