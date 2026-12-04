@@ -18,7 +18,7 @@ For clients that have no hooks, the same server also offers the brief and recall
 
 ## Claude Code (optional extra)
 
-The repository is also a Claude Code plugin: hooks that print the brief at the start and after compaction, add matching memories to each prompt (once per session), add the memories anchored to a file before it is edited and leave a handoff before compaction and at session end (see `docs/HOOKS.md`), the MCP server, a skill and two commands (`/memory`, `/handover`). It is a thin layer over the commands above; nothing in the core needs it.
+The repository is also a Claude Code plugin: hooks that print the brief at the start and after compaction, add matching memories to each prompt (once per session), add the memories anchored to a file before it is edited, name the memories an edit disproved after it, and leave a handoff before compaction and at session end (see `docs/HOOKS.md`), the MCP server, a skill and three commands (`/memory`, `/handover`, `/verify`). It is a thin layer over the commands above; nothing in the core needs it.
 
 ## Why the contract is frozen
 

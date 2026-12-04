@@ -9,7 +9,7 @@ The two most reported memory problems with coding agents are context lost after 
 | `stashpad hook pre-compact` | before compaction | leaves an automatic handoff: the last requests, the files written, the branch and the uncommitted files |
 | `stashpad hook session-end` | the session ends | the same automatic handoff |
 | `stashpad hook pre-tool` | before a tool changes a file (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`) | adds the memories anchored to that file, decisions first, each once per session, or nothing |
-| `stashpad hook post-tool` | after such a tool changed a file | holds the memories about that file against it; names the ones the change just disproved, each once per session, or nothing |
+| `stashpad hook post-tool` | after such a tool changed a file | holds the memories about that file against it; names the ones that file now disproves, each once per session, or nothing |
 
 Everything the hooks print from memory comes inside one data block that opens with the data label:
 
@@ -124,7 +124,7 @@ Stashpad checked the memories about src/config.ts after this change:
 If this change makes a memory above untrue, say so: stashpad_feedback (stale or wrong), or propose the new fact with stashpad_save and supersedes. If the change is not finished, ignore this.
 ```
 
-It speaks only when the change disproved something: a memory that is now `broken`, or one whose quoted lines changed. An edit elsewhere in an anchored file says nothing, and a memory that quotes no name from its file is left to the `pre-tool` hook, which already gave it. At most 3 memories and 900 characters, each verdict once per session; the answer is `{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "..."}}`. The hook writes nothing to the store: the agent's feedback or proposal goes through the review queue as always. The search for moved files is skipped here (`stashpad verify` does it).
+It speaks only when the changed file disproves something: a name a memory quotes from it is gone, a script, target, package or version a memory names is not in it (when it is a manifest), or the lines a memory quotes from it changed. An edit elsewhere in an anchored file says nothing, what fails for another reason (a manifest that was not edited, feedback, another memory) is not blamed on the edit, and a memory that quotes no name from its file is left to the `pre-tool` hook, which already gave it. At most 3 memories and 900 characters, each verdict once per session; the answer is `{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "..."}}`. The hook writes nothing to the store: the agent's feedback or proposal goes through the review queue as always. The search for moved files is skipped here (`stashpad verify` does it).
 
 **Once per session.** The prompt hook gives each memory once per session: a long session no longer gets the same three memories pasted into every prompt. After compaction (or `/clear`) the context that held them is gone, so they can be given again; a resumed session keeps what it had. The hook keeps this in `<store>/.sessions/session-<id>.json`: the agent's session id and memory ids, never prompt text. The folder has its own `.gitignore`, its files are sealed in an encrypted store, and a session file untouched for 7 days is removed. Without a `session_id` in the event (other agents), nothing is remembered and every clear match is given.
 
