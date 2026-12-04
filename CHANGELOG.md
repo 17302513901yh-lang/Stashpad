@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The README quick start in German** (`docs/README.de.md`): the description, Quickstart, Why Stashpad? and the start and end of a session, following README version 0.6, with a link from the English README and from the other translations. Thanks to @ghozali25! (#78, #160)
+
 ## 0.6.1
 
 - **MCP clients on protocol 2025-03-26 connect again:** the server now also speaks 2025-03-26, so clients built on older MCP SDKs (before 1.13) that worked with 0.4.0 no longer drop the connection with "protocol version is not supported". They get plain text answers, without structured output.
