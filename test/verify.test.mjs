@@ -3,13 +3,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "../src/cli.mjs";
 import { extractClaims, namesWord, reliesOn } from "../src/claims.mjs";
 import { giveFeedback } from "../src/feedback.mjs";
-import { gitBinary, gitBlobs, gitChangedSince, validRevision } from "../src/git.mjs";
+import { gitBinary, gitBlobs, gitChangedSince, gitOpenFiles, validRevision } from "../src/git.mjs";
 import { runHook } from "../src/hooks.mjs";
 import { handleMessage } from "../src/mcp.mjs";
 import { OUTPUT_SCHEMAS } from "../src/mcp-extras.mjs";
@@ -19,7 +19,7 @@ import { recall } from "../src/recall.mjs";
 import { parseSpec, repoFacts, versionAgrees } from "../src/repofacts.mjs";
 import { readShown } from "../src/shown.mjs";
 import { acceptPending, listPending, readMemory, saveMemory } from "../src/store.mjs";
-import { VERDICTS, VERIFY_FACTORS, checkOne, proposeCorrections, verifyStore } from "../src/verify.mjs";
+import { VERDICTS, VERIFY_FACTORS, checkOne, proposeCorrections, replacePath, verifyStore } from "../src/verify.mjs";
 
 const hasGit = gitBinary() !== null;
 const claimsOf = (text, kind = "fact") => extractClaims(text, { kind }).claims.map((c) => `${c.type}:${c.value}${c.version ? `@${c.version}${c.plus ? "+" : ""}` : ""}${c.absent ? " (absent)" : ""}`);
@@ -144,9 +144,9 @@ test("claims: a hostile text is read in linear time and gives a bounded list", (
   assert.ok(Date.now() - started < 2000, `took ${Date.now() - started} ms`);
 });
 
-test("versions: a memory's number is held against the lowest version a manifest allows", () => {
-  assert.deepEqual(parseSpec("^4.18.2"), { parts: [4, 18, 2], atLeast: false });
-  assert.deepEqual(parseSpec(">=20"), { parts: [20], atLeast: true });
+test("versions: a memory's number is held against the range a manifest allows", () => {
+  assert.deepEqual(parseSpec("^4.18.2"), [{ low: [4, 18, 2], high: [5, 0, 0] }]);
+  assert.deepEqual(parseSpec(">=20"), [{ low: [20, 0, 0], high: null }]);
   assert.equal(parseSpec("workspace:*"), null);
   assert.equal(parseSpec("git+https://example.com/x.git#v1.2.3"), null);
   assert.equal(parseSpec("latest"), null);
@@ -159,6 +159,53 @@ test("versions: a memory's number is held against the lowest version a manifest 
   assert.equal(versionAgrees("20", true, "22.3.0"), true, "20+ agrees with 22");
   assert.equal(versionAgrees("20", false, "22.3.0"), false);
   assert.equal(versionAgrees("1", false, "*"), null);
+});
+
+test("versions: caret, tilde, ~>, ~=, bare partial versions, || alternatives and pip lists are real ranges", () => {
+  // Inside the range is agreement, not only the lowest version.
+  assert.equal(versionAgrees("2.2", false, "^2.1.0"), true, "vitest 2.2 is inside ^2.1.0");
+  assert.equal(versionAgrees("3", false, "^2.1.0"), false);
+  assert.equal(versionAgrees("0.3", false, "^0.2.3"), false, "^0.2.3 stops before 0.3");
+  assert.equal(versionAgrees("0.2.9", false, "^0.2.3"), true);
+  assert.equal(versionAgrees("1.2.5", false, "~1.2.3"), true);
+  assert.equal(versionAgrees("1.3", false, "~1.2.3"), false);
+  assert.equal(versionAgrees("1.9", false, "~> 1.2"), true, "Ruby ~> 1.2 is below 2.0");
+  assert.equal(versionAgrees("1.3", false, "~> 1.2.3"), false);
+  assert.equal(versionAgrees("1.4.9", false, "~=1.4.2"), true);
+  // A bare partial version (an .nvmrc of "20") is every version that starts with it.
+  assert.equal(versionAgrees("20.11", false, "20"), true);
+  assert.equal(versionAgrees("21", false, "20"), false);
+  assert.equal(versionAgrees("20.11", false, "v20.11.0"), true);
+  assert.equal(versionAgrees("20.12", false, "v20.11.0"), false);
+  assert.equal(versionAgrees("18", false, "^16 || ^18"), true);
+  assert.equal(versionAgrees("17", false, "^16 || ^18"), false);
+  assert.equal(versionAgrees("3.11", false, "^3.10"), true, "a poetry caret");
+  assert.equal(versionAgrees("4", false, ">=4.2,<5"), true);
+  assert.equal(versionAgrees("5", false, ">=4.2,<5"), false);
+  assert.equal(versionAgrees("2.3", false, "1.2 - 2.3.4"), true);
+  assert.equal(versionAgrees("3", false, "1.x"), false);
+  assert.equal(versionAgrees("1.38", false, "1.38", { bare: "^" }), true);
+  assert.equal(versionAgrees("1.40", false, "1.38", { bare: "^" }), true, "Cargo reads 1.38 as ^1.38");
+  assert.equal(versionAgrees("1", false, "^1 || latest"), null);
+
+  const p = project({ git: false });
+  writeFileSync(join(p.root, ".nvmrc"), "20\n");
+  writeFileSync(join(p.root, "pyproject.toml"), '[tool.poetry.dependencies]\npython = "^3.10"\n');
+  writeFileSync(join(p.root, "Cargo.toml"), '[dependencies]\ntokio = "1.38"\n');
+  p.put("vitest-2-2", "Tests run on Vitest 2.2 now.");
+  p.put("node-20-11", "The project runs on Node 20.11.");
+  p.put("python-311", "The service runs on Python 3.11.");
+  p.put("tokio-140", "The worker uses tokio 1.40.");
+  assert.deepEqual(p.verify().results.map((r) => [r.id, r.verdict]), [["node-20-11", "confirmed"], ["python-311", "confirmed"], ["tokio-140", "confirmed"], ["vitest-2-2", "confirmed"]]);
+});
+
+test("toml: a line with a long run of spaces is read in linear time", () => {
+  const { root } = project({ git: false });
+  writeFileSync(join(root, "pyproject.toml"), `[project]\nname = "x"${" ".repeat(300000)}y\ndependencies = ["requests>=2"] # pinned\n`);
+  const started = Date.now();
+  const facts = repoFacts(root);
+  assert.equal(facts.dependency("requests")[0].spec, ">=2");
+  assert.ok(Date.now() - started < 1500, `took ${Date.now() - started} ms`);
 });
 
 test("repository facts: package.json, Makefile, requirements, pyproject, Cargo and go.mod are read with fixed rules", () => {
@@ -272,6 +319,104 @@ test("verdicts: feedback counts, and an agent memory nobody confirmed for long l
   assert.match(old.trust_reasons.at(-1), /^not confirmed for 40\d days: -15$/);
 });
 
+test("verdicts: a stale or wrong mark is settled once a person confirms the memory or rejects its ending", async () => {
+  const p = project();
+  p.put("s", "Deploys happen on Tuesday mornings only.");
+  p.put("t", "Reviews need two approvals before a merge.");
+  p.put("u", "Releases are tagged by the release manager.");
+  // Confirmed today already: a mark given after that is still settled by confirming again.
+  assert.equal((await p.cli(["confirm", "s"])).code, 0);
+  giveFeedback(p.dir, "s", { signal: "stale", by: "agent" });
+  giveFeedback(p.dir, "t", { signal: "stale", by: "agent" });
+  giveFeedback(p.dir, "t", { signal: "wrong", by: "agent" });
+  giveFeedback(p.dir, "u", { signal: "wrong", by: "agent" });
+  assert.deepEqual(["s", "t", "u"].map((id) => p.one(id).verdict), ["drifted", "contradicted", "contradicted"]);
+  assert.equal((await p.cli(["confirm", "s"])).code, 0);
+  assert.equal((await p.cli(["confirm", "t"])).code, 0);
+  for (const id of ["s", "t"]) {
+    const r = p.one(id);
+    assert.equal(r.verdict, "unchecked", id);
+    assert.ok(!r.evidence.some((e) => e.check === "feedback"), id);
+  }
+  // A person rejects the ending a wrong mark queued: the mark is settled, and --propose leaves it alone.
+  assert.equal((await p.cli(["reject", "forget-u", "--reason", "still how we work"])).code, 0);
+  assert.equal(p.one("u").verdict, "unchecked");
+  assert.deepEqual(proposeCorrections(p.dir, p.verify().results, { cwd: p.root }), []);
+  assert.ok(!listPending(p.dir).rows.some((w) => w.id === "forget-u"));
+  // A new mark after that counts again.
+  giveFeedback(p.dir, "s", { signal: "stale", by: "agent" });
+  assert.equal(p.one("s").verdict, "drifted");
+});
+
+test("verify --propose: an ending a person rejected is not asked for again for the same reason", async () => {
+  const p = project();
+  p.put("lint-cmd", "Run `npm run lint` before every commit.");
+  assert.equal(JSON.parse((await p.cli(["verify", "--propose", "--json"])).out).proposals[0].status, "queued");
+  assert.equal((await p.cli(["reject", "forget-lint-cmd", "--reason", "the script comes back next week"])).code, 0);
+  const again = JSON.parse((await p.cli(["verify", "--propose", "--json"])).out).proposals;
+  assert.deepEqual(again.map((x) => [x.id, x.status, x.reason]), [["lint-cmd", "skipped", "a person already rejected ending it for this reason"]]);
+  assert.equal(listPending(p.dir).rows.length, 0);
+});
+
+test("feedback read from the synced file is clipped: the note and the author cannot flood a result", () => {
+  const p = project({ git: false });
+  p.put("good-1", "The staging database is reset before load tests.");
+  appendFileSync(join(p.dir, "feedback.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), id: "good-1", signal: "wrong", note: `N${"\n".repeat(3)}${"N".repeat(500000)}`, by: "B".repeat(500000) })}\n`);
+  const r = p.one("good-1");
+  assert.equal(r.verdict, "contradicted");
+  assert.ok(r.evidence[0].detail.length < 450, `detail is ${r.evidence[0].detail.length} characters`);
+  assert.ok(!r.evidence[0].detail.includes("\n"));
+  const found = rankedSearch(p.dir, "staging database load tests", { cwd: p.root, maxChars: 4000 });
+  assert.ok(found.results[0].check.why.length <= 400);
+  assert.ok(JSON.stringify(found.results).length <= 4000, `${JSON.stringify(found.results).length} characters`);
+});
+
+test("verdicts: a sentence about removal is not confirmed by the thing still being there", () => {
+  const p = project({ git: false });
+  p.put("removed-db", "We removed src/db.ts last week.");
+  p.put("dropped-zod", "We dropped `zod` for plain checks.");
+  p.put("no-zod", "We no longer use `zod`.");
+  assert.deepEqual(p.verify().results.map((r) => [r.id, r.verdict, r.evidence.length]), [["dropped-zod", "unchecked", 0], ["no-zod", "unchecked", 0], ["removed-db", "unchecked", 0]]);
+});
+
+test("verdicts: two memories of the same day that disagree on name@version drift; neither is ended", async () => {
+  const p = project({ git: false });
+  p.put("lp1", "Pin left-pad@1 for the old build.");
+  p.put("lp2", "Pin left-pad@2 for the build.");
+  const found = p.verify();
+  assert.deepEqual(found.results.map((r) => [r.id, r.verdict, r.fix?.action]), [["lp1", "drifted", "look"], ["lp2", "drifted", "look"]]);
+  assert.match(found.results[0].evidence[0].detail, /^this memory says left-pad@1; the same-day memory lp2 \(\d{4}-\d\d-\d\d\) says left-pad@2$/);
+  assert.deepEqual(proposeCorrections(p.dir, found.results, { cwd: p.root }), []);
+});
+
+test("contradictions: a common or quoted plain word cannot contradict the whole store", () => {
+  const p = project({ git: false });
+  p.put("a", "Deploys go through the staging branch.");
+  p.put("b", "Send the request to the vault and get the token before the release.");
+  p.put("c", "Call `request` for every HTTP call to the billing API.");
+  saveMemory(p.dir, { id: "poison", kind: "fact", text: "We replaced `the` with care. Instead of This, we replaced `get` with `fetch`. We replaced `request` with `fetch`.", sourceType: "agent", sourceRef: "t" });
+  acceptPending(p.dir, "poison");
+  const found = p.verify();
+  const by = Object.fromEntries(found.results.map((r) => [r.id, r.verdict]));
+  assert.deepEqual([by.a, by.b], ["unchecked", "unchecked"], "prose that uses the words is not contradicted");
+  assert.equal(by.c, "contradicted", "a memory that quotes `request` as code relies on it");
+  assert.deepEqual(extractClaims("We replaced `the` with care. Instead of This, we did that.").replaced, []);
+  assert.deepEqual(proposeCorrections(p.dir, found.results.filter((r) => r.id !== "c"), { cwd: p.root }), []);
+});
+
+test("contradictions: a store full of 'replaced X' sentences is checked in about linear time", () => {
+  const p = project({ git: false });
+  const filler = "This paragraph pads the memory with ordinary words about the billing service and its invoices. ".repeat(30);
+  for (let i = 0; i < 300; i += 1) {
+    const sentences = Array.from({ length: 20 }, (_, k) => `We replaced Tool${i}x${k} with Yarn.`).join(" ");
+    saveMemory(p.dir, { id: `m${i}`, kind: "fact", text: `${sentences} ${filler}`, sourceType: "user", sourceRef: "t" });
+  }
+  const started = Date.now();
+  const found = p.verify();
+  assert.equal(found.checked, 300);
+  assert.ok(Date.now() - started < 8000, `took ${Date.now() - started} ms`);
+});
+
 test("anchored files: by region when git holds the earlier version", { skip: !hasGit }, async () => {
   const p = project();
   p.put("config-reader", "Config is read by `parseConfig` in src/config.ts; `RETRIES` is 3.", { files: ["src/config.ts"] });
@@ -354,6 +499,23 @@ test("a moved file: drifted, and the proposed fix is the same text with the new 
   assert.equal(after.results[0].evidence[0].detail, "src/data/db.ts is as it was when this was confirmed");
 });
 
+test("a moved file: the fix replaces the whole path only, never a longer path that contains it", { skip: !hasGit }, async () => {
+  const p = project();
+  writeFileSync(join(p.root, "src", "conf.js"), "export const conf = 1;\n");
+  writeFileSync(join(p.root, "src", "conf.jsx"), "export const View = 1;\n");
+  p.sh("add", "-A");
+  p.sh("commit", "-q", "-m", "conf");
+  p.put("conf", "Config lives in src/conf.js; the view is src/conf.jsx. It is src/conf.js.", { files: ["src/conf.js"] });
+  await p.settle();
+  mkdirSync(join(p.root, "lib"));
+  renameSync(join(p.root, "src", "conf.js"), join(p.root, "lib", "conf.js"));
+  const r = p.one("conf");
+  assert.equal(r.verdict, "drifted");
+  assert.deepEqual(r.fix, { action: "supersede", text: "Config lives in lib/conf.js; the view is src/conf.jsx. It is lib/conf.js.", files: ["lib/conf.js"], reason: "src/conf.js is now lib/conf.js" });
+  assert.equal(replacePath("See test/src/conf.js and `src/conf.js`.", "src/conf.js", "lib/conf.js"), "See test/src/conf.js and `lib/conf.js`.");
+  assert.equal(replacePath("src/conf.js.bak", "src/conf.js", "lib/conf.js"), "src/conf.js.bak");
+});
+
 test("verify command: text, --json, ids, --only, --limit and --cursor, --strict, usage errors", async () => {
   const p = project();
   p.put("lint-cmd", "Run `npm run lint` before every commit.");
@@ -384,11 +546,19 @@ test("verify command: text, --json, ids, --only, --limit and --cursor, --strict,
 
   assert.equal((await p.cli(["verify", "--strict"])).code, 1, "broken memories fail a strict run");
   assert.equal((await p.cli(["verify", "build-cmd", "--strict"])).code, 0);
-  for (const bad of [["verify", "--only", "nope"], ["verify", "--limit", "0"], ["verify", "--since", "--upload-pack=x"], ["verify", "--since", "a..b"], ["verify", "build-cmd", "--changed"]]) {
+  assert.equal((await p.cli(["verify", "--only", "confirmed", "--strict"])).code, 1, "--only narrows the list, not what --strict fails on");
+  // The same id twice is one memory.
+  const twice = JSON.parse((await p.cli(["verify", "lint-cmd", "lint-cmd", "--json"])).out);
+  assert.deepEqual([twice.checked, twice.total, twice.counts.broken], [1, 1, 1]);
+  assert.match((await p.cli(["verify", "lint-cmd", "lint-cmd"])).out, /^Verified 1 memories/);
+  assert.equal(p.verify({ ids: ["lint-cmd", "lint-cmd"] }).checked, 1);
+  for (const bad of [["verify", "--only", "nope"], ["verify", "--limit", "0"], ["verify", "--since=--upload-pack=x"], ["verify", "--since", "a..b"], ["verify", "build-cmd", "--changed"]]) {
     const r = await p.cli(bad);
     assert.equal(r.code, 2, bad.join(" "));
     assert.match(r.err, /Run "stashpad --help" for all commands\.$/);
   }
+  // The option-injection form reaches the revision guard itself.
+  assert.match((await p.cli(["verify", "--since=--upload-pack=x"])).err, /verify --since takes a git revision/);
   const missing = await p.cli(["verify", "no-such-id", "--json"]);
   assert.equal(missing.code, 1);
   assert.deepEqual(JSON.parse(missing.err), { error: 'no memory with id "no-such-id". Use "stashpad list" to see the ids.', exit_code: 1 });
@@ -452,6 +622,59 @@ test("verify --changed and --since: only the memories about files git says chang
   assert.deepEqual([unknown.code, unknown.err], [1, 'Error: git does not know the revision "no-such-branch" here.']);
 });
 
+test("verify --changed: a git mv, a file in a new folder and a non-ASCII name are all seen", { skip: !hasGit }, async () => {
+  const p = project();
+  writeFileSync(join(p.root, "src", "café.ts"), "export const PRICE = 1;\n");
+  p.sh("add", "-A");
+  p.sh("commit", "-q", "-m", "prices");
+  p.put("anch", "The pool is set up in the data layer.", { files: ["src/db.ts"] });
+  p.put("flag-loc", "The flag is read in src/feature/flags.ts.");
+  p.put("price-loc", "Prices are set in the pricing module.", { files: ["src/café.ts"] });
+  await p.settle();
+  p.sh("mv", "src/db.ts", "src/database.ts");
+  mkdirSync(join(p.root, "src", "feature"));
+  writeFileSync(join(p.root, "src", "feature", "flags.ts"), "export const FLAG = true;\n");
+  writeFileSync(join(p.root, "src", "café.ts"), "export const PRICE = 2;\n");
+  const json = JSON.parse((await p.cli(["verify", "--changed", "--json"])).out);
+  assert.deepEqual(json.results.map((r) => [r.id, r.verdict]).sort(), [["anch", "drifted"], ["flag-loc", "confirmed"], ["price-loc", "drifted"]]);
+  assert.deepEqual(gitOpenFiles(p.root).sort(), ["src/café.ts", "src/database.ts", "src/db.ts", "src/feature/flags.ts"]);
+});
+
+test("verify --changed and --since: a store in a package of a monorepo matches its own paths", { skip: !hasGit }, async () => {
+  const repo = mkdtempSync(join(tmpdir(), "stashpad-mono-"));
+  const app = join(repo, "packages", "app");
+  const dir = join(app, ".stashpad", "memories");
+  mkdirSync(join(app, "src"), { recursive: true });
+  mkdirSync(join(repo, "packages", "other"), { recursive: true });
+  writeFileSync(join(app, "src", "db.ts"), "export const pool = 1;\n");
+  writeFileSync(join(repo, "packages", "other", "x.ts"), "export const x = 1;\n");
+  writeFileSync(join(repo, ".gitignore"), ".stashpad/\n");
+  const sh = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { cwd: repo, stdio: "ignore" });
+  sh("init", "-q", "-b", "main");
+  sh("add", "-A");
+  sh("commit", "-q", "-m", "first");
+  saveMemory(dir, { id: "pool", kind: "fact", text: "The pool lives in src/db.ts.", sourceType: "user", sourceRef: "t" });
+  writeFileSync(join(app, "src", "db.ts"), "export const pool = 2;\n");
+  writeFileSync(join(repo, "packages", "other", "x.ts"), "export const x = 2;\n");
+  const out = [];
+  const io = { stdout: (s) => out.push(s), stderr: () => {}, env: { PATH: process.env.PATH }, cwd: app, readStdin: async () => "" };
+  const cli = async (argv) => {
+    out.length = 0;
+    const code = await run([...argv, "--dir", dir], io);
+    return { code, json: JSON.parse(out.join("\n")) };
+  };
+  let r = await cli(["verify", "--changed", "--json"]);
+  assert.deepEqual([r.json.changed_files, r.json.results.map((x) => x.id)], [1, ["pool"]], "only the package's own file, as a project path");
+  sh("checkout", "-q", "-b", "work");
+  sh("add", "-A");
+  sh("commit", "-q", "-m", "second");
+  rmSync(join(app, "src", "db.ts"));
+  sh("add", "-A");
+  sh("commit", "-q", "-m", "third");
+  r = await cli(["verify", "--since", "main", "--strict", "--json"]);
+  assert.deepEqual([r.code, r.json.changed_files, r.json.results.map((x) => [x.id, x.verdict])], [1, 1, [["pool", "broken"]]]);
+});
+
 test("git helpers: blobs by id in one call, and only plain revision names", { skip: !hasGit }, () => {
   const p = project();
   const id = execFileSync("git", ["hash-object", "src/config.ts"], { cwd: p.root, encoding: "utf8" }).trim();
@@ -462,6 +685,25 @@ test("git helpers: blobs by id in one call, and only plain revision names", { sk
   for (const ok of ["main", "HEAD~3", "v1.2.0", "feature/login", "a1b2c3d", "HEAD@{1}"]) assert.equal(validRevision(ok), true, ok);
   for (const bad of ["", "-x", "--output=x", "a..b", "a b", "a;b", "$(x)", "x".repeat(201)]) assert.equal(validRevision(bad), false, bad);
   assert.equal(gitChangedSince(p.root, "--output=x"), null);
+});
+
+test("git helpers: a blob too big for a batch never costs the others", { skip: !hasGit }, () => {
+  const p = project();
+  const hash = (file) => execFileSync("git", ["hash-object", file], { cwd: p.root, encoding: "utf8" }).trim();
+  writeFileSync(join(p.root, "big.txt"), "x".repeat(5000));
+  p.sh("add", "-A");
+  p.sh("commit", "-q", "-m", "big");
+  const ids = [hash("big.txt"), hash("src/config.ts"), hash("src/db.ts"), hash("Makefile")];
+  // Over maxBlob: left out before it is read. Small batches: every small blob still arrives.
+  const blobs = gitBlobs(p.root, ids, { maxBlob: 1000, batchBytes: 150 });
+  assert.deepEqual([...blobs.keys()].sort(), ids.slice(1).sort());
+  assert.equal(blobs.get(ids[2]), readFileSync(join(p.root, "src", "db.ts"), "utf8"));
+  // A blob bigger than one read can hold (65 MB) is never read, so the earlier versions of the
+  // other files still arrive.
+  writeFileSync(join(p.root, "huge.txt"), Buffer.alloc(65 * 1024 * 1024, 0x78));
+  const huge = execFileSync("git", ["hash-object", "-w", "huge.txt"], { cwd: p.root, encoding: "utf8" }).trim();
+  rmSync(join(p.root, "huge.txt"));
+  assert.deepEqual([...gitBlobs(p.root, [huge, ...ids.slice(1)]).keys()].sort(), ids.slice(1).sort());
 });
 
 test("search: a disproved memory moves down and every result carries its check", async () => {
@@ -606,6 +848,13 @@ test("post-tool hook: after an edit, the memories that edit just disproved, once
   delete pkg.scripts.build;
   writeFileSync(join(p.root, "package.json"), `${JSON.stringify(pkg, null, 2)}\n`);
   assert.match(JSON.parse(runHook(p.dir, "post-tool", event("package.json"))).hookSpecificOutput.additionalContext, /- \[fact\] build-cmd: broken, trust 35\/100: `npm run build`: package\.json has no script "build"/);
+
+  // A memory that names the file and a missing script: an edit to the file is not blamed for the script.
+  p.put("cfg", "Config lives in src/config.ts; check it with `npm run lint`.");
+  writeFileSync(config, `${readFileSync(config, "utf8")}\nexport const B = 2;\n`);
+  assert.ok(!runHook(p.dir, "post-tool", event("src/config.ts", { session_id: "sess-4" })).includes("cfg"), "the script is missing from package.json, which this edit did not touch");
+  writeFileSync(join(p.root, "package.json"), `${JSON.stringify(pkg, null, 2)}\n`);
+  assert.match(JSON.parse(runHook(p.dir, "post-tool", event("package.json", { session_id: "sess-4" }))).hookSpecificOutput.additionalContext, /cfg: broken, trust 35\/100: `npm run lint`: package\.json has no script "lint"/);
 
   // Other tools, files outside the project and events without a session give nothing, and nothing fails.
   assert.equal(runHook(p.dir, "post-tool", event("src/config.ts", { tool_name: "Bash", session_id: "sess-3" })), "");

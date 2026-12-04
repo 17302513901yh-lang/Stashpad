@@ -12,7 +12,7 @@ import { createHandoff, validBranch } from "./handoff.mjs";
 import { recallBoth } from "./recall.mjs";
 import { projectPath, recallForFile } from "./pathrecall.mjs";
 import { projectRoot } from "./anchors.mjs";
-import { verifyStore } from "./verify.mjs";
+import { evidenceAbout, verifyStore } from "./verify.mjs";
 import { readPins } from "./pins.mjs";
 import { DATA_LABEL, fence, redactSecrets } from "./security.mjs";
 import { givenIds, listSessions, readSession, sessionKey, updateSession } from "./sessions.mjs";
@@ -368,9 +368,11 @@ export function runHook(dir, event, input = {}, { maxChars = DEFAULT_BRIEF_CHARS
       }
       case "post-tool": {
         // After a file is changed: the memories about that file are held against it (verify.mjs).
-        // One the change just broke (a name it quotes is gone, a script it names was removed), or
-        // whose quoted lines changed, is named once per session and verdict, so memory is put right
-        // while the agent still knows why the code changed. Nothing is written to the store.
+        // One that this file now disproves (a name it quotes from the file is gone, a script it names
+        // is not in this package.json), or whose quoted lines in this file changed, is named once per
+        // session and verdict, so memory is put right while the agent still knows why the code
+        // changed. What fails for another reason (a manifest that was not edited, feedback, another
+        // memory) is not blamed on this edit. Nothing is written to the store.
         if (typeof input.tool_name === "string" && !FILE_TOOLS.includes(input.tool_name)) return "";
         const file = input.tool_input?.file_path ?? input.tool_input?.notebook_path;
         if (typeof file !== "string" || !sessionKey(input.session_id)) return "";
@@ -379,13 +381,12 @@ export function runHook(dir, event, input = {}, { maxChars = DEFAULT_BRIEF_CHARS
         const found = verifyStore(dir, { paths: [path], cwd, moves: false });
         const told = readSession(dir, input.session_id)?.verified ?? {};
         const news = found.results
-          .filter((r) => r.verdict === "broken" || (r.verdict === "drifted" && r.evidence.some((e) => e.check === "region" && e.state === "drift")))
-          .filter((r) => told[r.id] !== r.verdict);
+          .map((r) => ({ r, why: r.evidence.find((e) => (e.state === "broken" || (e.state === "drift" && e.check === "region")) && evidenceAbout(e, path)) }))
+          .filter(({ r, why }) => why && told[r.id] !== r.verdict);
         if (news.length === 0) return "";
         const lines = [DATA_LABEL, `Stashpad checked the memories about ${path} after this change:`];
         const named = [];
-        for (const r of news.slice(0, MAX_POST_TOOL_HITS)) {
-          const why = r.evidence.find((e) => e.state === "broken" || e.state === "drift");
+        for (const { r, why } of news.slice(0, MAX_POST_TOOL_HITS)) {
           const line = `- [${r.kind}] ${r.id}: ${r.verdict}, trust ${r.trust_score}/100: ${clip(why.detail, 240)}`;
           if (lines.join("\n").length + line.length + 1 > MAX_POST_TOOL_CHARS) break;
           lines.push(line);

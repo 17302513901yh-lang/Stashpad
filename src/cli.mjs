@@ -162,7 +162,7 @@ Options:
   --help              show this help
   --changed           with verify: only the memories about files git says changed (with --since <revision>: since then)
   --propose           with verify: put the proposed fixes in the review queue (a person accepts or rejects each)
-  --strict            with verify: exit code 1 when a memory is broken or contradicted (for CI and git hooks)
+  --strict            with verify: exit code 1 when a memory is broken or contradicted, also one --only leaves out (for CI and git hooks)
   --depth N           with get, about or links: also the memories linked to it, up to N steps away (1 to 3)
   --restore           with import: the file is a full backup (export --format full); see docs/BACKUP.md
 

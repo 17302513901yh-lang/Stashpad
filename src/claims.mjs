@@ -34,6 +34,16 @@ const PLAIN_WORDS = new Set(["is", "are", "was", "were", "be", "at", "to", "of",
 const IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*(?:(?:\.|::|#)[A-Za-z_$][A-Za-z0-9_$]*)*(?:\(\))?$/;
 const FLAG = /^--[a-z][a-z0-9-]{1,40}$/;
 const PATH_CHARS = /^[A-Za-z0-9_.@+/-]+$/;
+export const MAX_REPLACED = 20;
+// Words that are never the name of a thing given up, even in backticks.
+const COMMON_WORDS = new Set(("the this that these those then than them they their there here what which when where who why how " +
+  "and but for nor not yet also only just with without from into onto over under about after before " +
+  "all any each every some none one two old new other others same such more most less many much " +
+  "use used uses using get gets set sets put run runs add adds make makes take takes call calls do does done " +
+  "can could will would should may might must has have had was were are been being its our your his her " +
+  "code file files data test tests app thing things way ways part parts step steps text name names type types " +
+  "value values item items list lists line lines time times work works stuff default config setting settings " +
+  "het een van voor met door naar maar ook niet dat die dit deze wat wie hoe waar").split(" "));
 const EXTENSION = /\.[A-Za-z0-9]{1,8}$/;
 // Folders whose content is made by a build or an install: a path into them is not a claim about the project.
 const MADE = new Set(["node_modules", "dist", "build", "target", "out", "coverage", ".venv", "venv", "__pycache__", ".git", ".next", ".cache"]);
@@ -145,9 +155,12 @@ export function extractClaims(body, { kind = "fact" } = {}) {
     for (const match of sentence.matchAll(GIVEN_UP)) {
       const quotedTerm = match[1].startsWith("`");
       const term = quotedTerm ? match[1].slice(1, -1).trim() : match[1].replace(/[.,;:]+$/, "");
-      // A plain lowercase word ("removed the old code") is not a thing with a name.
-      if (term.length < 3 || (!quotedTerm && !/[A-Z0-9._-]/.test(term))) continue;
-      if (replaced.length < 20 && !replaced.some((r) => r.term.toLowerCase() === term.toLowerCase())) replaced.push({ term, sentence: short });
+      // A plain lowercase word ("removed the old code") is not a thing with a name, and a common
+      // word ("the", "This", `get`) is never one, quoted or not: it would contradict every memory.
+      const named = /[A-Z0-9._@/#:$-]/.test(term);
+      if (term.length < 3 || !/[A-Za-z0-9_$]/.test(term) || COMMON_WORDS.has(term.toLowerCase()) || (!quotedTerm && !named)) continue;
+      // A quoted plain word (`moment`) is a weak name: it only contradicts a memory that quotes it too.
+      if (replaced.length < MAX_REPLACED && !replaced.some((r) => r.term.toLowerCase() === term.toLowerCase())) replaced.push({ term, sentence: short, ...(named ? {} : { weak: true }) });
     }
   }
   return { claims, replaced, zeroDeps };
@@ -176,6 +189,23 @@ export function namesWord(text, term, { caseSensitive = true } = {}) {
 }
 
 // The sentences of a text that name a term without speaking of its removal: the memory relies on it.
-export function reliesOn(body, term) {
-  return sentencesOf(body).filter((s) => !REMOVAL.test(s) && namesWord(s, term, { caseSensitive: false }));
+// weak: only a sentence that quotes the term as code counts.
+export function reliesOn(body, term, { weak = false } = {}) {
+  return sentencesOf(body).filter((s) => !REMOVAL.test(s) && namesTerm(s, term, weak));
 }
+
+const namesTerm = (text, term, weak) => (weak
+  ? spansOf(text).some((span) => span.toLowerCase() === term.toLowerCase())
+  : namesWord(text, term, { caseSensitive: false }));
+
+// What a text relies on, read once: the sentences that do not speak of removal, and the words in
+// them (lowercase runs of letters, digits, "_" and "$"), so a term can be looked up instead of
+// searched for. reliance(body).names(term, weak) answers as reliesOn(body, term).length > 0 does.
+export function reliance(body) {
+  const text = sentencesOf(body).filter((s) => !REMOVAL.test(s)).join("\n");
+  const words = new Set(text.toLowerCase().match(/[a-z0-9_$]+/g) ?? []);
+  return { words, names: (term, weak = false) => namesTerm(text, term, weak) };
+}
+
+// The first word of a term, as reliance() splits words: a text that names the term has this word.
+export const firstWord = (term) => /[a-z0-9_$]+/.exec(String(term).toLowerCase())?.[0] ?? null;

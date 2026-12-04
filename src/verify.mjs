@@ -27,19 +27,27 @@
 import { realpathSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { anchorContext, checkAnchors, isGlobalStore, projectRoot, readAnchors, requestAnchors } from "./anchors.mjs";
-import { extractClaims, mayContradict, namesWord, reliesOn } from "./claims.mjs";
+import { extractClaims, firstWord, mayContradict, namesWord, reliance } from "./claims.mjs";
 import { StoreError } from "./errors.mjs";
 import { readFeedback } from "./feedback.mjs";
 import { gitBlobs } from "./git.mjs";
 import { isValidId } from "./memory-format.mjs";
 import { repoFacts, versionAgrees } from "./repofacts.mjs";
-import { isCurrent, listPending, queueForget, readEntries, saveMemory, todayIso } from "./store.mjs";
+import { isCurrent, listPending, queueForget, readAuditLog, readEntries, saveMemory, todayIso } from "./store.mjs";
 
 export const VERDICTS = ["confirmed", "drifted", "broken", "contradicted", "unchecked"];
 // What a verdict does to a memory's place in search. Pinned memories are never lowered (rank.mjs).
 export const VERIFY_FACTORS = { confirmed: 1, unchecked: 1, drifted: 0.85, broken: 0.6, contradicted: 0.5 };
 export const MAX_EVIDENCE = 12;
 const MAX_BLOBS = 200;
+// "replaced X" terms the whole store may hold for one round, and memories kept per term.
+const MAX_REPLACED_TERMS = 500;
+const MAX_PER_TERM = 20;
+// Feedback lines are read from a synced file: what they add to a verdict is clipped to the limits
+// giveFeedback writes with.
+const MAX_NOTE_CHARS = 300;
+const MAX_BY_CHARS = 80;
+const MAX_WHY_CHARS = 400;
 const MAX_EXTRA_GIT_CALLS = 20;
 // Trust score: where the memory came from, then what the checks and people said about it.
 const BASE_TRUST = { "user-stated": 80, "agent-inferred": 60, external: 50 };
@@ -48,6 +56,30 @@ const FADE_AFTER_DAYS = 90;
 const FADE_FULL_DAYS = 365;
 const FADE_MAX = 15;
 const MANIFESTS = new Set(["package.json", "Makefile", "makefile", "GNUmakefile", "pyproject.toml", "Cargo.toml", "go.mod", ".nvmrc", ".node-version", ".python-version"]);
+// Is this file (a project path) one repofacts.mjs reads scripts, targets, packages or versions from?
+export const isManifest = (path) => {
+  const name = String(path).split("/").filter(Boolean).at(-1) ?? "";
+  return MANIFESTS.has(name) || /^(?:dev-)?requirements[A-Za-z0-9._-]*\.txt$/.test(name);
+};
+// Which manifests a check of the text is held against.
+const MANIFEST_OF = {
+  script: (name) => name === "package.json",
+  make: (name) => /^(?:Makefile|makefile|GNUmakefile)$/.test(name),
+  dependency: (name) => !/^(?:Makefile|makefile|GNUmakefile|\.nvmrc|\.node-version|\.python-version)$/.test(name),
+  version: (name) => !/^(?:Makefile|makefile|GNUmakefile)$/.test(name),
+};
+
+// Is this piece of evidence about the file at `path` (a project path)? A quoted name, a region or an
+// anchor of that file; a path the text names that is that file; a script, target, package or version
+// when the file is the manifest it is held against. Feedback and other memories are about no file.
+export function evidenceAbout(e, path) {
+  const subject = String(e.subject ?? "");
+  if (e.check === "anchor" || e.check === "region" || e.check === "symbol" || e.check === "path") {
+    return subject === path || subject === `${path}/` || (subject.endsWith("/") && path.startsWith(subject));
+  }
+  const holds = MANIFEST_OF[e.check];
+  return holds !== undefined && isManifest(path) && holds(path.split("/").at(-1));
+}
 const RANK = { ok: 0, skipped: 0, drift: 1, broken: 2, contradicted: 3 };
 
 function insideFolder(path, folder) {
@@ -67,7 +99,6 @@ const quiet = (read, fallback) => {
 const clip = (text, max) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
 const daysBetween = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
 const list = (names) => names.map((n) => `\`${n}\``).join(", ");
-const covers = (anchor, path) => anchor === path || (anchor.endsWith("/") && path.startsWith(anchor));
 // The part of a quoted name that must be in the file: "Store.save" is looked for as "save".
 const leaf = (symbol) => symbol.split(/\.|::|#/).at(-1);
 const linesNaming = (text, word) => text.split("\n").filter((line) => namesWord(line, word)).map((line) => line.trim()).join("\n");
@@ -88,22 +119,48 @@ export function verifier(dir, { cwd = process.cwd(), env = process.env, today = 
   const context = anchorContext(root, { moves });
   const facts = repoFacts(root, context);
   const claimCache = new Map();
+  const relianceCache = new Map();
+  const relianceOf = (entry) => {
+    if (!relianceCache.has(entry.id)) relianceCache.set(entry.id, reliance(entry.body));
+    return relianceCache.get(entry.id);
+  };
   const claimsOf = (entry) => {
     if (!claimCache.has(entry.id)) claimCache.set(entry.id, extractClaims(entry.body, { kind: entry.meta.kind }));
     return claimCache.get(entry.id);
   };
 
+  // The latest feedback per memory. A stale or wrong mark is settled once a person acted on the
+  // memory after it: confirmed it (still true), or rejected the ending request a mark queued.
   let feedback = null;
+  let settled = null;
   const feedbackFor = (id) => {
     if (feedback === null) {
       feedback = new Map();
       for (const f of quiet(() => readFeedback(dir), [])) {
-        if (typeof f.id !== "string") continue;
+        if (!f || typeof f.id !== "string") continue;
         const seen = feedback.get(f.id) ?? { helpful: 0 };
         feedback.set(f.id, { latest: f, helpful: f.signal === "helpful" ? seen.helpful + 1 : 0 });
       }
     }
-    return feedback.get(id) ?? null;
+    const said = feedback.get(id) ?? null;
+    if (said && (said.latest.signal === "stale" || said.latest.signal === "wrong")) {
+      if (settled === null) {
+        settled = new Map();
+        for (const e of quiet(() => readAuditLog(dir).entries, [])) {
+          if (typeof e.id !== "string" || typeof e.at !== "string") continue;
+          const target = e.action === "confirmed" ? e.id : e.action === "rejected" && e.id.startsWith("forget-") ? e.id.slice("forget-".length) : null;
+          if (target !== null && e.at > (settled.get(target) ?? "")) settled.set(target, e.at);
+        }
+      }
+      if ((settled.get(id) ?? "") > String(said.latest.at ?? "")) return null;
+    }
+    return said;
+  };
+  const oneLine = (value, max) => (typeof value === "string" && value.trim() ? clip(value.replace(/\s+/g, " ").trim(), max) : null);
+  const markDetail = (word, latest) => {
+    const by = oneLine(latest.by, MAX_BY_CHARS);
+    const note = oneLine(latest.note, MAX_NOTE_CHARS);
+    return `marked ${word} on ${String(latest.at ?? "").slice(0, 10)}${by ? ` by ${by}` : ""}${note ? `: ${note}` : ""}`;
   };
 
   let current = null;
@@ -111,15 +168,29 @@ export function verifier(dir, { cwd = process.cwd(), env = process.env, today = 
     current ??= (entries ?? quiet(() => readEntries(dir).entries, [])).filter((e) => isCurrent(e.meta, today));
     return current;
   };
-  // What the current memories say was given up, and the exact name@version pairs they state.
+  // What the current memories say was given up, and the exact name@version pairs they state. The
+  // terms are indexed by their first word, so a memory is held only against the terms it names:
+  // a round costs the words of each memory, not every memory times every term in the store.
   let index = null;
   const others = () => {
     if (index === null) {
-      index = { replaced: [], versions: new Map() };
+      index = { terms: new Map(), byWord: new Map(), versions: new Map() };
       for (const entry of currentEntries()) {
         if (!mayContradict(entry.body)) continue;
         const found = claimsOf(entry);
-        for (const r of found.replaced) index.replaced.push({ ...r, entry });
+        for (const r of found.replaced) {
+          const key = `${r.weak ? "q" : "w"}:${r.term.toLowerCase()}`;
+          let term = index.terms.get(key);
+          if (!term) {
+            const word = firstWord(r.term);
+            if (word === null || index.terms.size >= MAX_REPLACED_TERMS) continue;
+            term = { term: r.term, weak: r.weak === true, order: index.terms.size, by: [] };
+            index.terms.set(key, term);
+            if (!index.byWord.has(word)) index.byWord.set(word, []);
+            index.byWord.get(word).push(term);
+          }
+          if (term.by.length < MAX_PER_TERM) term.by.push({ sentence: r.sentence, entry });
+        }
         for (const c of found.claims) {
           if (c.type !== "version" || !c.exact || c.absent) continue;
           const key = c.value.toLowerCase();
@@ -142,6 +213,8 @@ export function verifier(dir, { cwd = process.cwd(), env = process.env, today = 
       for (const files of Object.values(anchors)) for (const h of Object.values(files)) wanted.push(h);
       for (const h of [...new Set(wanted)].slice(0, MAX_BLOBS)) asked.add(h);
       blobs = quiet(() => gitBlobs(root, [...asked], { env, maxIds: MAX_BLOBS }), new Map());
+      // Ids of a batch git did not answer in time can still be asked for one by one.
+      for (const h of blobs.failed ?? []) asked.delete(h);
     } else if (!asked.has(hash) && extraCalls < MAX_EXTRA_GIT_CALLS) {
       // A store with more anchored files than one batch holds: this one is asked for by itself.
       asked.add(hash);
@@ -209,9 +282,11 @@ export function verifier(dir, { cwd = process.cwd(), env = process.env, today = 
       const add = (state, detail, check = claim.type) => evidence.push({ check, state, subject: claim.value, detail });
       if (claim.type === "path") {
         if (anchored.some((a) => a === claim.value || a === `${claim.value}/`)) continue; // the anchor check covers it
+        // "We removed src/db.ts": that it is still there proves nothing either way.
+        if (claim.absent) continue;
         const kind = facts.kindOf(claim.value.replace(/\/$/, ""));
         if (kind) add("ok", `${claim.value} exists`);
-        else if (!claim.absent) {
+        else {
           const known = moved.find((m) => m.from === claim.value);
           const named = known ? [known.to] : facts.named(claim.value.split("/").filter(Boolean).at(-1));
           if (!known && named.length === 1 && !claim.value.endsWith("/")) moved.push({ from: claim.value, to: named[0] });
@@ -228,13 +303,14 @@ export function verifier(dir, { cwd = process.cwd(), env = process.env, today = 
         else if (facts.make.targets.has(claim.value)) add("ok", `"${claim.value}" is a target in ${facts.make.file}`);
         else add("broken", `\`make ${claim.value}\`: ${facts.make.file} has no target "${claim.value}"`);
       } else if (claim.type === "dependency" || claim.type === "word") {
+        if (claim.absent) continue;
         const listed = facts.dependency(claim.value);
         if (listed.length) add("ok", `${claim.value} is listed in ${listed[0].file}${listed[0].spec ? ` (${listed[0].spec})` : ""}`, "dependency");
-        else if (claim.type === "dependency" && !claim.absent && facts.hasDependencyManifest) add("broken", `${claim.value} is not listed in any manifest (read: ${facts.manifestFiles.slice(0, 6).join(", ")})`);
+        else if (claim.type === "dependency" && facts.hasDependencyManifest) add("broken", `${claim.value} is not listed in any manifest (read: ${facts.manifestFiles.slice(0, 6).join(", ")})`);
       } else if (claim.type === "version") {
         if (claim.absent) continue;
         const listed = [...facts.runtime(claim.value), ...(facts.runtime(claim.value).length ? [] : facts.dependency(claim.value))];
-        const judged = listed.map((l) => ({ ...l, agrees: versionAgrees(claim.version, claim.plus, l.spec) })).filter((l) => l.agrees !== null);
+        const judged = listed.map((l) => ({ ...l, agrees: versionAgrees(claim.version, claim.plus, l.spec, { bare: l.bare }) })).filter((l) => l.agrees !== null);
         if (judged.length === 0) continue;
         const says = `${claim.value} ${claim.version}${claim.plus ? "+" : ""}`;
         const yes = judged.find((l) => l.agrees);
@@ -252,16 +328,22 @@ export function verifier(dir, { cwd = process.cwd(), env = process.env, today = 
 
   function checkMemories(entry, found, evidence) {
     const said = feedbackFor(entry.id);
-    if (said?.latest.signal === "wrong") evidence.push({ check: "feedback", state: "contradicted", subject: entry.id, detail: `marked wrong on ${String(said.latest.at).slice(0, 10)}${said.latest.by ? ` by ${said.latest.by}` : ""}${said.latest.note ? `: ${said.latest.note}` : ""}` });
-    if (said?.latest.signal === "stale") evidence.push({ check: "feedback", state: "drift", subject: entry.id, detail: `marked stale on ${String(said.latest.at).slice(0, 10)}${said.latest.by ? ` by ${said.latest.by}` : ""}${said.latest.note ? `: ${said.latest.note}` : ""}` });
+    if (said?.latest.signal === "wrong") evidence.push({ check: "feedback", state: "contradicted", subject: entry.id, detail: markDetail("wrong", said.latest) });
+    if (said?.latest.signal === "stale") evidence.push({ check: "feedback", state: "drift", subject: entry.id, detail: markDetail("stale", said.latest) });
     if (!isCurrent(entry.meta, today)) return;
     const seen = new Set();
-    for (const r of others().replaced) {
-      const other = r.entry;
-      if (other.id === entry.id || seen.has(other.id) || other.meta.valid_from < entry.meta.valid_from) continue;
-      if (reliesOn(entry.body, r.term).length === 0) continue;
-      seen.add(other.id);
-      evidence.push({ check: "memory", state: "contradicted", subject: other.id, detail: `this memory relies on ${r.term}; the ${other.meta.valid_from > entry.meta.valid_from ? "newer " : ""}memory ${other.id} (${other.meta.valid_from}) says: "${clip(r.sentence, 160)}"` });
+    const { terms, byWord } = others();
+    if (terms.size > 0) {
+      const relied = relianceOf(entry);
+      const named = [];
+      for (const word of relied.words) for (const t of byWord.get(word) ?? []) if (relied.names(t.term, t.weak)) named.push(t);
+      for (const t of named.sort((a, b) => a.order - b.order)) {
+        for (const { sentence, entry: other } of t.by) {
+          if (other.id === entry.id || seen.has(other.id) || other.meta.valid_from < entry.meta.valid_from) continue;
+          seen.add(other.id);
+          evidence.push({ check: "memory", state: "contradicted", subject: other.id, detail: `this memory relies on ${t.term}; the ${other.meta.valid_from > entry.meta.valid_from ? "newer " : ""}memory ${other.id} (${other.meta.valid_from}) says: "${clip(sentence, 160)}"` });
+        }
+      }
     }
     for (const claim of found.claims) {
       if (claim.type !== "version" || !claim.exact || claim.absent) continue;
@@ -270,7 +352,10 @@ export function verifier(dir, { cwd = process.cwd(), env = process.env, today = 
       const rival = (others().versions.get(claim.value.toLowerCase()) ?? []).find((v) => v.entry.id !== entry.id && v.version !== claim.version && !v.version.startsWith(`${claim.version}.`) && !claim.version.startsWith(`${v.version}.`) && v.entry.meta.valid_from >= entry.meta.valid_from && !seen.has(v.entry.id));
       if (!rival) continue;
       seen.add(rival.entry.id);
-      evidence.push({ check: "memory", state: "contradicted", subject: rival.entry.id, detail: `this memory says ${claim.value}@${claim.version}; the ${rival.entry.meta.valid_from > entry.meta.valid_from ? "newer " : ""}memory ${rival.entry.id} (${rival.entry.meta.valid_from}) says ${claim.value}@${rival.version}` });
+      // Saved the same day: neither is known to be the later word, so both only drift (a person
+      // looks), and neither is proposed for ending.
+      const tie = rival.entry.meta.valid_from === entry.meta.valid_from;
+      evidence.push({ check: "memory", state: tie ? "drift" : "contradicted", subject: rival.entry.id, detail: `this memory says ${claim.value}@${claim.version}; the ${tie ? "same-day " : "newer "}memory ${rival.entry.id} (${rival.entry.meta.valid_from}) says ${claim.value}@${rival.version}` });
     }
   }
 
@@ -298,14 +383,17 @@ export function verifier(dir, { cwd = process.cwd(), env = process.env, today = 
     const worst = evidence.find((e) => e.state === (verdict === "contradicted" ? "contradicted" : "broken"));
     let text = entry.body;
     const files = [];
+    const named = [];
     for (const m of moved) {
-      if (!text.includes(m.from)) continue;
-      text = text.split(m.from).join(m.to);
+      const next = replacePath(text, m.from, m.to);
+      if (next === text) continue;
+      text = next;
       files.push(m.to);
+      named.push(m);
     }
     if (text !== entry.body) {
       const kept = Object.keys(anchors[entry.id] ?? {}).map((p) => moved.find((m) => m.from === p)?.to ?? p).filter((p) => facts.kindOf(p.replace(/\/$/, "")));
-      return { action: "supersede", text, files: [...new Set([...kept, ...files])], reason: moved.filter((m) => entry.body.includes(m.from)).map((m) => `${m.from} is now ${m.to}`).join("; ") };
+      return { action: "supersede", text, files: [...new Set([...kept, ...files])], reason: named.map((m) => `${m.from} is now ${m.to}`).join("; ") };
     }
     if (verdict === "broken" || verdict === "contradicted") return { action: "end", reason: worst?.detail ?? verdict };
     if (verdict === "drifted") return { action: "look", reason: `read it against the code, then: stashpad confirm ${entry.id} (still true; anchors it to the files as they are now), or save the new fact with --supersedes ${entry.id}` };
@@ -345,12 +433,21 @@ export function verifier(dir, { cwd = process.cwd(), env = process.env, today = 
   }
 
   // Does this memory speak about one of these project paths (for verify --changed and the hook)?
+  // paths is a list, or pathSet(list) made once for many memories.
   function touches(entry, paths) {
+    const changed = Array.isArray(paths) ? pathSet(paths) : paths;
     const mine = Object.keys(anchors[entry.id] ?? {});
     const found = claimsOf(entry);
     const named = found.claims.filter((c) => c.type === "path").map((c) => c.value);
     const manifest = found.zeroDeps !== null || found.claims.some((c) => c.type !== "path" && c.type !== "symbol");
-    return paths.some((p) => mine.some((a) => covers(a, p)) || named.some((n) => covers(n, p) || covers(`${n}/`, p)) || (manifest && MANIFESTS.has(p.split("/").at(-1))));
+    // A changed file is the path, under it (a folder), or inside a folder git listed as a whole.
+    const under = (path) => {
+      const folder = path.endsWith("/") ? path : `${path}/`;
+      if (changed.files.has(path) || changed.folders.has(folder)) return true;
+      for (let at = path.indexOf("/"); at !== -1 && at < path.length - 1; at = path.indexOf("/", at + 1)) if (changed.files.has(path.slice(0, at + 1))) return true;
+      return false;
+    };
+    return mine.some(under) || named.some(under) || (manifest && changed.manifest);
   }
 
   return { root, global, inProject, verify, touches, currentEntries };
@@ -358,11 +455,52 @@ export function verifier(dir, { cwd = process.cwd(), env = process.env, today = 
 
 const NPM_SHORT = new Set(["test", "start", "stop", "restart"]);
 
+// Changed project paths, ready to be asked many times: the files, every folder above them ("src/",
+// "src/billing/"), and whether a manifest is among them. A path git gives as a folder ("lib/") counts
+// as that folder.
+export function pathSet(paths) {
+  const files = new Set();
+  const folders = new Set();
+  let manifest = false;
+  for (const path of paths) {
+    if (typeof path !== "string" || path === "") continue;
+    files.add(path);
+    const parts = path.split("/");
+    for (let i = 1; i < parts.length; i += 1) folders.add(`${parts.slice(0, i).join("/")}/`);
+    if (isManifest(path)) manifest = true;
+  }
+  return { files, folders, manifest };
+}
+
+// The characters a path is made of (claims.mjs): a match must not run on into more of them.
+const PATH_CHAR = /[A-Za-z0-9_.@+\/-]/;
+
+// The text with every whole mention of path `from` replaced by `to`: "src/conf.js" is not touched
+// inside "src/conf.jsx" or "test/src/conf.js"; a full stop after it still ends it. One pass with indexOf.
+export function replacePath(text, from, to) {
+  if (!from) return text;
+  let out = "";
+  let last = 0;
+  let at = text.indexOf(from);
+  while (at !== -1) {
+    const before = text[at - 1];
+    const after = text[at + from.length];
+    const afterNext = text[at + from.length + 1];
+    const runsOn = after !== undefined && PATH_CHAR.test(after) && !(after === "." && (afterNext === undefined || !/[A-Za-z0-9_]/.test(afterNext)));
+    if ((before === undefined || !PATH_CHAR.test(before)) && !runsOn) {
+      out += text.slice(last, at) + to;
+      last = at + from.length;
+      at = text.indexOf(from, last);
+    } else at = text.indexOf(from, at + 1);
+  }
+  return out + text.slice(last);
+}
+
 // The short form that goes with every recalled memory: the verdict, the score and the one line
 // that decided it.
 export function shortCheck(result) {
   const why = result.evidence.find((e) => e.state !== "ok" && e.state !== "skipped") ?? null;
-  return { verdict: result.verdict, trust_score: result.trust_score, ...(why ? { why: why.detail } : {}) };
+  return { verdict: result.verdict, trust_score: result.trust_score, ...(why ? { why: clip(String(why.detail), MAX_WHY_CHARS) } : {}) };
 }
 
 // Verifies the current memories of a store (or the ones named), most doubtful first.
@@ -376,14 +514,17 @@ export function verifyStore(dir, { ids = null, paths = null, only = null, cwd = 
   let chosen = round.currentEntries();
   if (ids) {
     const byId = new Map(entries.map((e) => [e.id, e]));
-    chosen = ids.map((id) => {
+    chosen = [...new Set(ids)].map((id) => {
       const entry = byId.get(id);
       if (!entry) throw new StoreError(`no memory with id "${String(id).slice(0, 80)}". Use "stashpad list" to see the ids.`);
       if (!isCurrent(entry.meta, today)) throw new StoreError(`"${id}" has ended; only current memories are verified.`);
       return entry;
     });
   }
-  if (paths) chosen = chosen.filter((entry) => round.touches(entry, paths));
+  if (paths) {
+    const changed = pathSet(paths);
+    chosen = chosen.filter((entry) => round.touches(entry, changed));
+  }
   const all = chosen.map((entry) => round.verify(entry));
   const counts = Object.fromEntries(VERDICTS.map((v) => [v, all.filter((r) => r.verdict === v).length]));
   const order = { contradicted: 0, broken: 1, drifted: 2, confirmed: 3, unchecked: 4 };
@@ -404,14 +545,31 @@ function nextId(id, taken) {
 // Puts the proposed fix of each result in the review queue: a superseding memory when the fix is
 // mechanical (a file moved), an ending request when the memory is broken or contradicted. A person
 // accepts or rejects each one; nothing in the store changes here. A memory that already has a
-// proposal waiting is left alone, so running this twice queues nothing twice.
+// proposal waiting is left alone, so running this twice queues nothing twice, and an ending a person
+// already rejected for the same reason is not asked for again.
 export function proposeCorrections(dir, results, { cwd = process.cwd(), env = process.env } = {}) {
   const proposals = [];
   const { entries } = readEntries(dir);
   const byId = new Map(entries.map((e) => [e.id, e]));
   const waiting = quiet(() => listPending(dir).rows, []);
   const taken = new Set([...entries.map((e) => e.id), ...waiting.map((w) => w.id)]);
-  for (const result of results) {
+  let rejected = null;
+  const rejectedBefore = (id, reason) => {
+    if (rejected === null) {
+      rejected = new Map();
+      const asked = new Map();
+      for (const e of quiet(() => readAuditLog(dir).entries, [])) {
+        if (typeof e.id !== "string" || !e.id.startsWith("forget-")) continue;
+        if (e.action === "queued") asked.set(e.id, e.reason);
+        else if (e.action === "rejected" && asked.has(e.id)) {
+          if (!rejected.has(e.id)) rejected.set(e.id, new Set());
+          rejected.get(e.id).add(asked.get(e.id));
+        }
+      }
+    }
+    return rejected.get(`forget-${id}`)?.has(reason) === true;
+  };
+  for (const result of [...new Map(results.map((r) => [r.id, r])).values()]) {
     const fix = result.fix;
     if (!fix || fix.action === "look") continue;
     const entry = byId.get(result.id);
@@ -430,7 +588,12 @@ export function proposeCorrections(dir, results, { cwd = process.cwd(), env = pr
         if (fix.files.length && !isGlobalStore(dir, env)) quiet(() => requestAnchors(dir, id, fix.files, env), null);
         done("queued", { queued: id, reason: fix.reason });
       } else {
-        queueForget(dir, result.id, clip(`stashpad verify (${result.verdict}): ${fix.reason}`.replace(/\s+/g, " "), 900), "stashpad verify", "tool");
+        const reason = clip(`stashpad verify (${result.verdict}): ${fix.reason}`.replace(/\s+/g, " "), 900);
+        if (rejectedBefore(result.id, reason)) {
+          done("skipped", { reason: "a person already rejected ending it for this reason" });
+          continue;
+        }
+        queueForget(dir, result.id, reason, "stashpad verify", "tool");
         done("queued", { queued: `forget-${result.id}`, reason: fix.reason });
       }
     } catch (error) {

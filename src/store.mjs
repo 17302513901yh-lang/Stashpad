@@ -487,7 +487,12 @@ function confirmMemoryUnlocked(dir, id, today = todayIso()) {
   if (!isCurrent(meta, today)) {
     throw new StoreError(`"${id}" is not current, so it cannot be confirmed. Save a new memory instead.`);
   }
-  if (meta.last_confirmed_at === today) return { id, changed: false };
+  if (meta.last_confirmed_at === today) {
+    // The file already says today, but the audit line still records that a person confirmed it
+    // now: it settles a stale or wrong mark given since (verify.mjs).
+    appendAudit(dir, { action: "confirmed", id, hash: contentHash(body) });
+    return { id, changed: false };
+  }
   autoSnapshot(dir);
   writeAtomic(filePath(dir, id), sealAt(dir, filePath(dir, id), renderMemory({ ...meta, last_confirmed_at: today }, body)));
   appendAudit(dir, { action: "confirmed", id, hash: contentHash(body) });

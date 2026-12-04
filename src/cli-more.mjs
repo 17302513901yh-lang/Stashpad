@@ -15,7 +15,8 @@ import { listMemories } from "./store.mjs";
 import { setAuditAuthor, syncCheck } from "./synccheck.mjs";
 import { VENDOR_FORMATS, vendorExport } from "./vendor.mjs";
 import { encryptionOf } from "./vault.mjs";
-import { gitChangedSince, gitStatus, validRevision } from "./git.mjs";
+import { projectRoot } from "./anchors.mjs";
+import { gitChangedSince, gitOpenFiles, validRevision } from "./git.mjs";
 import { decodeCursor, encodeCursor } from "./paging.mjs";
 import { VERDICTS, proposeCorrections, verifyStore } from "./verify.mjs";
 
@@ -249,6 +250,7 @@ export async function cmdMcpHttp(io, dir, values, usageError) {
 // Holds memories against the code and the other memories. Reads only, unless --propose: then the
 // proposed fixes go to the review queue, where a person accepts or rejects them.
 export function cmdVerify(io, dir, ids, values, usageError) {
+  ids = [...new Set(ids)];
   let only = null;
   if (values.only !== undefined) {
     only = [...new Set(values.only.split(",").map((v) => v.trim()).filter(Boolean))];
@@ -267,15 +269,19 @@ export function cmdVerify(io, dir, ids, values, usageError) {
 
   let paths = null;
   if (values.changed || values.since !== undefined) {
-    // The files git says changed: not committed yet, plus everything since the revision.
-    const open = gitStatus(io.cwd, { env: io.env });
-    const since = values.since === undefined ? [] : gitChangedSince(io.cwd, values.since, { env: io.env });
+    // The files git says changed: not committed yet, plus everything since the revision. git runs in
+    // the project folder (in a monorepo the package that holds the store), so the paths are the
+    // project paths that anchors and memories use.
+    const root = projectRoot(dir, io.cwd);
+    const open = gitOpenFiles(root, { env: io.env });
+    const since = values.since === undefined ? [] : gitChangedSince(root, values.since, { env: io.env });
     if (open === null || since === null) throw new StoreError(values.since !== undefined && open !== null ? `git does not know the revision "${values.since}" here.` : "git could not list the changed files here. Run verify without --changed to check every memory.");
-    paths = [...new Set([...open.files, ...since])];
+    paths = [...new Set([...open, ...since])];
   }
   const found = verifyStore(dir, { ids: ids.length ? ids : null, paths, only, cwd: io.cwd, env: io.env });
   const proposals = values.propose ? proposeCorrections(dir, found.results, { cwd: io.cwd, env: io.env }) : null;
-  const failing = found.results.filter((r) => r.verdict === "broken" || r.verdict === "contradicted").length;
+  // --strict fails on every broken or contradicted memory checked, also the ones --only leaves out.
+  const failing = found.counts.broken + found.counts.contradicted;
   const code = values.strict && failing > 0 ? 1 : 0;
   const page = found.results.slice(offset, offset + limit);
   const next = offset + page.length < found.results.length ? encodeCursor(offset + page.length, request) : null;

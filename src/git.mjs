@@ -138,26 +138,50 @@ function runGit(cwd, args, { timeout = 3000, env = process.env, input = undefine
 
 // The content of blobs git already holds, by blob id: Map(id -> text). An anchor's hash is the git
 // blob id of the file as it was when a person confirmed the memory, so this is "the file as it was
-// then" whenever that version was ever added or committed. One "git cat-file --batch" for all ids:
-// it only reads objects (no filter, no hook, no diff program runs). Ids git does not have, binary
-// content and blobs over maxBlob are left out; any failure gives an empty map.
-export function gitBlobs(cwd, ids, { env = process.env, maxBlob = 1024 * 1024, maxIds = 200 } = {}) {
+// then" whenever that version was ever added or committed. "git cat-file --batch-check" first gives
+// the sizes, so only blobs of at most maxBlob are read, in batches of at most batchBytes: one big
+// file can neither overflow the buffer nor cost the others. cat-file only reads objects (no filter,
+// no hook, no diff program runs). Ids git does not have, binary content and blobs over maxBlob are
+// left out; a batch that fails (too slow) leaves out its own ids only, and lists them in the map's
+// `failed` set, so a caller can ask for one of them again by itself.
+export function gitBlobs(cwd, ids, { env = process.env, maxBlob = 1024 * 1024, maxIds = 200, batchBytes = 16 * 1024 * 1024 } = {}) {
   const out = new Map();
+  out.failed = new Set();
   const wanted = [...new Set(ids)].filter((id) => /^[0-9a-f]{40}$/.test(id)).slice(0, maxIds);
   if (wanted.length === 0) return out;
-  const raw = runGit(cwd, ["cat-file", "--batch"], { env, input: `${wanted.join("\n")}\n`, maxBuffer: 64 * 1024 * 1024 });
-  if (raw === null) return out;
-  let at = 0;
-  while (at < raw.length) {
-    const end = raw.indexOf(10, at);
-    if (end === -1) break;
-    const header = raw.subarray(at, end).toString("latin1").split(" ");
-    at = end + 1;
-    if (header.length !== 3 || !/^[0-9]+$/.test(header[2])) continue; // "<id> missing"
-    const size = Number(header[2]);
-    const body = raw.subarray(at, at + size);
-    at += size + 1;
-    if (header[1] === "blob" && size <= maxBlob && body.length === size && !body.subarray(0, 8000).includes(0)) out.set(header[0], body.toString("utf8"));
+  const sizes = runGit(cwd, ["cat-file", "--batch-check"], { env, input: `${wanted.join("\n")}\n` });
+  if (sizes === null) return out;
+  const batches = [];
+  let batch = { ids: [], bytes: 0 };
+  for (const line of sizes.toString("latin1").split("\n")) {
+    const [id, type, size] = line.split(" ");
+    if (type !== "blob" || !/^[0-9]{1,12}$/.test(size ?? "") || Number(size) > maxBlob) continue;
+    if (batch.ids.length && batch.bytes + Number(size) > batchBytes) {
+      batches.push(batch);
+      batch = { ids: [], bytes: 0 };
+    }
+    batch.ids.push(id);
+    batch.bytes += Number(size) + 64;
+  }
+  if (batch.ids.length) batches.push(batch);
+  for (const { ids: some, bytes } of batches) {
+    const raw = runGit(cwd, ["cat-file", "--batch"], { env, input: `${some.join("\n")}\n`, maxBuffer: bytes + 64 * 1024 });
+    if (raw === null) {
+      for (const id of some) out.failed.add(id);
+      continue;
+    }
+    let at = 0;
+    while (at < raw.length) {
+      const end = raw.indexOf(10, at);
+      if (end === -1) break;
+      const header = raw.subarray(at, end).toString("latin1").split(" ");
+      at = end + 1;
+      if (header.length !== 3 || !/^[0-9]+$/.test(header[2])) continue; // "<id> missing"
+      const size = Number(header[2]);
+      const body = raw.subarray(at, at + size);
+      at += size + 1;
+      if (header[1] === "blob" && size <= maxBlob && body.length === size && !body.subarray(0, 8000).includes(0)) out.set(header[0], body.toString("utf8"));
+    }
   }
   return out;
 }
@@ -166,12 +190,38 @@ export function gitBlobs(cwd, ids, { env = process.env, maxBlob = 1024 * 1024, m
 // never an option.
 export const validRevision = (ref) => typeof ref === "string" && /^[A-Za-z0-9_][A-Za-z0-9_.\/~^@{}-]{0,199}$/.test(ref) && !ref.includes("..");
 
-// The files that differ between a revision and HEAD, as project paths, or null when git cannot say
-// (no git, an unknown revision). Two commits are compared, so no working file is read and no filter
-// runs; add gitStatus for what is not committed yet.
+// The files that differ between a revision and HEAD, as paths relative to cwd (the project folder;
+// files outside it are left out), or null when git cannot say (no git, an unknown revision). Two
+// commits are compared, so no working file is read and no filter runs; add gitOpenFiles for what is
+// not committed yet. A rename gives both paths.
 export function gitChangedSince(cwd, ref, { env = process.env } = {}) {
   if (!validRevision(ref)) return null;
-  const raw = runGit(cwd, ["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", `${ref}`, "HEAD", "--"], { env });
+  const raw = runGit(cwd, ["diff", "--name-only", "-z", "--no-renames", "--relative", "--no-ext-diff", "--no-textconv", `${ref}`, "HEAD", "--"], { env });
   if (raw === null) return null;
   return raw.toString("utf8").split("\0").filter(Boolean);
+}
+
+// The files not committed yet (staged, unstaged, untracked, both sides of a rename), as paths
+// relative to cwd (the project folder; files outside it are left out), or null when git cannot say.
+// NUL-separated, so a name with spaces or non-ASCII letters comes back as it is; every file in a new
+// folder is listed, not the folder.
+export function gitOpenFiles(cwd, { env = process.env } = {}) {
+  const prefix = runGit(cwd, ["rev-parse", "--show-prefix"], { env });
+  if (prefix === null) return null;
+  const inside = prefix.toString("utf8").trim();
+  const raw = runGit(cwd, ["-c", "core.untrackedCache=false", "-c", "core.quotePath=false", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--", "."], { env, maxBuffer: 64 * 1024 * 1024 });
+  if (raw === null) return null;
+  const files = [];
+  const entries = raw.toString("utf8").split("\0");
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i];
+    if (entry.length < 4) continue;
+    files.push(entry.slice(3));
+    // A rename or copy (when git reports one anyway) is followed by its original path.
+    if (/^[RC]/.test(entry) || /^.[RC]/.test(entry)) {
+      i += 1;
+      if (entries[i]) files.push(entries[i]);
+    }
+  }
+  return [...new Set(files.filter((f) => f.startsWith(inside) && f.length > inside.length).map((f) => f.slice(inside.length)))];
 }

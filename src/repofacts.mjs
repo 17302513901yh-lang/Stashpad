@@ -17,37 +17,103 @@ const RUNTIME_NAMES = { node: "node", "node.js": "node", nodejs: "node", python:
 
 const pyName = (name) => name.toLowerCase().replace(/[._]+/g, "-");
 
-// The lowest version a manifest's range allows: { parts: [1, 2, 3], atLeast } or null when the
-// range names no number ("*", "latest", "workspace:*", a git URL).
-export function parseSpec(spec) {
-  let text = String(spec ?? "").trim();
+// Versions are major.minor.patch; a range is a list of half-open intervals [low, high) over them
+// (high null: no upper end). Pre-release tags are left out.
+const pad = (parts) => [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0];
+// parts with the one at `at` raised by one and the ones after it zero: bump([4, 18, 2], 1) is 4.19.0.
+const bump = (parts, at) => pad(parts).map((n, i) => (i < at ? n : i === at ? n + 1 : 0));
+// The first version past everything that starts with these parts: 4 -> 5.0.0, 4.18 -> 4.19.0, 4.18.2 -> 4.18.3.
+const past = (parts) => bump(parts, parts.length - 1);
+const order = (a, b) => {
+  for (let i = 0; i < 3; i += 1) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
+  return 0;
+};
+const COMPARATOR = /(>=|<=|===|==|~=|~>|!=|>|<|=|\^|~)?\s*v?(\d{1,6}(?:\.(?:\d{1,6}|[xX*])){0,2})(?:[-+][0-9A-Za-z.]{0,40})?/g;
+const numbers = (version) => {
+  const out = [];
+  for (const part of version.split(".")) {
+    if (!/^\d+$/.test(part)) break;
+    out.push(Number(part));
+  }
+  return out;
+};
+
+// One comparator as an interval. bare: what a version with no operator means ("=" in npm, pip and
+// poetry, "^" in Cargo).
+function interval(op, parts, bare) {
+  const n = parts.length;
+  switch (op || bare) {
+    case "^": {
+      const first = parts.findIndex((p) => p > 0);
+      return { low: pad(parts), high: bump(parts, first === -1 ? n - 1 : first) };
+    }
+    case "~":
+      return { low: pad(parts), high: bump(parts, n === 1 ? 0 : 1) };
+    case "~>":
+    case "~=":
+      return { low: pad(parts), high: bump(parts, n === 1 ? 0 : n - 2) };
+    case ">=":
+      return { low: pad(parts), high: null };
+    case ">":
+      return { low: past(parts), high: null };
+    case "<":
+      return { low: [0, 0, 0], high: pad(parts) };
+    case "<=":
+      return { low: [0, 0, 0], high: past(parts) };
+    case "!=":
+      return { low: [0, 0, 0], high: null };
+    default: // "", "=", "==", "===": "20" is 20.x.x, "3.11" is 3.11.x, "1.2.3" is exactly that
+      return { low: pad(parts), high: past(parts) };
+  }
+}
+
+// The versions a manifest's range allows, one interval per "||" alternative: [{ low, high }], or
+// null when the range names no number ("*", "latest", "workspace:*", a git URL). Understands npm
+// (^ ~ >= < x-ranges, "a - b", "||"), pip ("==", "~=", ">=3.8,<4"), poetry, Cargo and Ruby (~>).
+export function parseSpec(spec, { bare = "=" } = {}) {
+  let text = String(spec ?? "").trim().slice(0, 200);
   if (text === "" || text.includes("://") || /^(?:git|file|link|github):/i.test(text)) return null;
   text = text.replace(/^(?:workspace|npm):/i, "");
   if (text.includes("@")) text = text.split("@").at(-1);
-  const match = /(\d{1,6})(?:\.(\d{1,6}))?(?:\.(\d{1,6}))?/.exec(text);
-  if (!match) return null;
-  return { parts: match.slice(1).filter((p) => p !== undefined).map(Number), atLeast: /^\s*>=?/.test(text) };
+  const out = [];
+  for (const alternative of text.split("||")) {
+    const hyphen = /^\s*v?(\d[\d.xX*]{0,20})\s+-\s+v?(\d[\d.xX*]{0,20})\s*$/.exec(alternative);
+    let range = null;
+    if (hyphen) range = { low: pad(numbers(hyphen[1])), high: past(numbers(hyphen[2])) };
+    else {
+      for (const match of alternative.matchAll(COMPARATOR)) {
+        const parts = numbers(match[2]);
+        if (parts.length === 0) continue;
+        const one = interval(match[1] ?? "", parts, bare);
+        range = range === null ? one : {
+          low: order(one.low, range.low) > 0 ? one.low : range.low,
+          high: range.high === null ? one.high : one.high === null || order(one.high, range.high) > 0 ? range.high : one.high,
+        };
+      }
+    }
+    // An alternative without a number ("latest", "*") allows anything: then nothing can be told.
+    if (range === null) return null;
+    out.push(range);
+  }
+  return out.length ? out : null;
 }
 
 // Does a version a memory names agree with a manifest's range? true, false, or null (cannot tell).
-// Only the parts the memory names are compared: "express 4" agrees with "^4.18.2".
-export function versionAgrees(claimed, plus, spec) {
-  const parsed = parseSpec(spec);
-  if (parsed === null) return null;
-  const want = String(claimed).split(".").map(Number);
-  const have = parsed.parts;
-  const compare = () => {
-    for (let i = 0; i < want.length; i += 1) {
-      const h = have[i] ?? 0;
-      if (want[i] !== h) return want[i] < h ? -1 : 1;
-    }
-    return 0;
-  };
-  const order = compare(); // -1: the memory names an older version than the manifest's lowest
-  if (order === 0) return true;
-  if (parsed.atLeast) return order > 0; // ">=18" allows 20
-  if (plus) return order < 0; // "Node 20+" agrees with 22
-  return false;
+// What the memory names is itself a range: "express 4" is 4.x.x, "Node 20+" is 20 or later. They
+// agree when some version fits both: "express 4" agrees with "^4.18.2", "vitest 2.2" with "^2.1.0",
+// "Node 20.11" with an .nvmrc of "20", "Node 18" with "^16 || ^18".
+export function versionAgrees(claimed, plus, spec, { bare = "=" } = {}) {
+  const ranges = parseSpec(spec, { bare });
+  if (ranges === null) return null;
+  const want = numbers(String(claimed));
+  if (want.length === 0) return null;
+  const low = pad(want);
+  const high = plus ? null : past(want);
+  return ranges.some((r) => {
+    const from = order(low, r.low) > 0 ? low : r.low;
+    const to = high === null ? r.high : r.high === null || order(high, r.high) < 0 ? high : r.high;
+    return to === null || order(from, to) < 0;
+  });
 }
 
 function parsePackageJson(text) {
@@ -59,11 +125,19 @@ function parsePackageJson(text) {
   }
 }
 
+function stripTomlComment(raw) {
+  let at = raw.indexOf("#");
+  while (at > 0 && !/\s/.test(raw[at - 1])) at = raw.indexOf("#", at + 1);
+  return at === -1 ? raw : raw.slice(0, at);
+}
+
 function tomlTables(text, visit) {
   let table = "";
   let array = null;
   for (const raw of text.split("\n")) {
-    const line = raw.replace(/\s+#.*$/, "").trim();
+    // A comment starts at a "#" after white space. Found with indexOf, so a long line of spaces
+    // costs one pass (a pattern such as /\s+#.*$/ would retry from every space).
+    const line = stripTomlComment(raw).trim();
     if (line === "" || line.startsWith("#")) continue;
     const header = /^\[{1,2}([^\]]{1,120})\]{1,2}$/.exec(line);
     if (header) {
@@ -126,9 +200,10 @@ export function repoFacts(root, context = anchorContext(root)) {
   const load = () => {
     if (manifests !== null) return manifests;
     const m = { files: [], scripts: new Map(), make: null, deps: new Map(), runtimes: new Map(), rootDependencies: null };
-    const dep = (name, spec, file, key = name.toLowerCase()) => {
+    // bare: what a version without an operator means there (Cargo reads "1.38" as "^1.38").
+    const dep = (name, spec, file, key = name.toLowerCase(), bare = "=") => {
       if (!m.deps.has(key)) m.deps.set(key, []);
-      m.deps.get(key).push({ name, spec: String(spec ?? ""), file });
+      m.deps.get(key).push({ name, spec: String(spec ?? ""), file, ...(bare === "=" ? {} : { bare }) });
     };
     const runtime = (name, spec, file) => {
       if (!m.runtimes.has(name)) m.runtimes.set(name, []);
@@ -219,7 +294,7 @@ export function repoFacts(root, context = anchorContext(root)) {
       tomlTables(cargo, (table, key, value, inArray) => {
         if (inArray || !/^(?:workspace\.)?(?:dev-|build-)?dependencies$/.test(table)) return;
         const version = /version\s*=\s*"([^"]{1,60})"/.exec(value)?.[1] ?? (value.startsWith('"') ? quotedStrings(value)[0] : "");
-        dep(key, version ?? "", "Cargo.toml");
+        dep(key, version ?? "", "Cargo.toml", key.toLowerCase(), "^");
       });
     }
     const gomod = readText("go.mod");
