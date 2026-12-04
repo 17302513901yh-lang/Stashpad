@@ -8,7 +8,7 @@ Your memories are plain Markdown files. Updating Stashpad must never cost you an
 - **No downgrade damage.** If a store has a newer format than your Stashpad understands, Stashpad refuses to write (reading still works) and tells you to update.
 - **Daily snapshot.** Before a change that edits an existing memory in place (ending a memory), Stashpad copies the store to `.snapshots/` (once per day, newest 14 kept).
 - **Manual snapshot.** `stashpad snapshot --label before-upgrade`. Manual snapshots are never removed.
-- **Restore.** `stashpad restore <name>` shows what would happen. Add `--yes` to do it. The current state is snapshotted first, so a restore can be undone.
+- **Restore.** `stashpad restore <name>` lists what would change and writes nothing: the memories it would bring back, remove, end or give other text, plus the waiting writes, handoffs and pins. `--json` prints the same as one object. Memories are compared by id and by their opened text, so in an encrypted store a memory that did not change is not listed. Add `--yes` to do it. The current state is snapshotted first, so a restore can be undone.
 - **Migrate.** `stashpad migrate --dry-run` shows what would change. A real run takes a snapshot first.
 
 ## Keep the store outside the install folder

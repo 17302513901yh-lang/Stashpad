@@ -137,7 +137,7 @@ test("a usage error is two lines: the message and a pointer to --help (#71)", as
   for (const [args, message] of [
     [["serch", "postgres"], /Unknown command "serch"/],
     [["frobnicate"], /Unknown command "frobnicate"/],
-    [["feedback", "x", "--signal", "bad"], /signal must be one of/],
+    [["feedback", "x", "--signal", "bad"], /--signal must be one of helpful, stale, wrong, not "bad"\./],
     [["forget", "db-choice"], /forget needs --reason/],
   ]) {
     const { io, err } = harness();
@@ -216,11 +216,88 @@ test("the suggestion list stays in step with the command switch (#71)", async ()
   assert.deepEqual(cases, COMMANDS, "every switch case is in COMMANDS, in the same order");
 });
 
+test("every switch command has a help-table entry, and no entry is stale (#77)", async () => {
+  const { COMMANDS, COMMAND_HELP } = await import("../src/cli.mjs");
+  const source = readFileSync(join(root, "src", "cli.mjs"), "utf8");
+  const cases = [...source.matchAll(/^\s+case "([a-z-]+)":/gm)].map((m) => m[1]);
+  for (const name of cases) {
+    assert.ok(
+      Array.isArray(COMMAND_HELP[name]) && COMMAND_HELP[name].length > 0,
+      `${name}: the switch has a case but COMMAND_HELP has no entry`,
+    );
+  }
+  assert.deepEqual(
+    Object.keys(COMMAND_HELP).sort(),
+    [...COMMANDS].sort(),
+    "COMMAND_HELP covers exactly the commands, nothing stale or missing",
+  );
+});
+
+test("every help-table line appears verbatim in the full help (#77)", async () => {
+  const { USAGE, COMMAND_HELP } = await import("../src/cli.mjs");
+  const usageLines = new Set(USAGE.split("\n"));
+  for (const [name, lines] of Object.entries(COMMAND_HELP)) {
+    for (const line of lines) {
+      assert.ok(usageLines.has(line), `${name}: line is not in USAGE verbatim: ${JSON.stringify(line)}`);
+    }
+  }
+});
+
+test("help <command> and <command> --help print only that entry (#77)", async () => {
+  const { COMMAND_HELP } = await import("../src/cli.mjs");
+  const cases = [
+    ["save", COMMAND_HELP.save],
+    ["decide", COMMAND_HELP.decide],
+    ["search", COMMAND_HELP.search],
+    ["handoff", COMMAND_HELP.handoff],
+    ["setup", COMMAND_HELP.setup],
+    ["feedback", COMMAND_HELP.feedback],
+    ["pin", COMMAND_HELP.pin],
+    ["unpin", COMMAND_HELP.unpin],
+    ["pins", COMMAND_HELP.pins],
+  ];
+  for (const [name, entry] of cases) {
+    const viaHelp = harness();
+    assert.equal(await run(["help", name], viaHelp.io), 0, `help ${name}: exit 0`);
+    assert.deepEqual(viaHelp.out, [entry.join("\n")], `help ${name}: only its entry`);
+    const viaFlag = harness();
+    assert.equal(await run([name, "--help"], viaFlag.io), 0, `${name} --help: exit 0`);
+    assert.deepEqual(viaFlag.out, [entry.join("\n")], `${name} --help: only its entry`);
+  }
+});
+
+test("help with no command prints the full help, the same as --help (#77)", async () => {
+  const { USAGE } = await import("../src/cli.mjs");
+  const viaHelp = harness();
+  assert.equal(await run(["help"], viaHelp.io), 0);
+  assert.equal(viaHelp.out.join("\n"), USAGE);
+  const viaFlag = harness();
+  assert.equal(await run(["--help"], viaFlag.io), 0);
+  assert.equal(viaHelp.out.join("\n"), viaFlag.out.join("\n"), "help and --help print the same text");
+});
+
+test("help with an unknown command is a usage error, exit 2 (#77)", async () => {
+  for (const [args, message] of [
+    [["help", "bogus"], /Unknown command "bogus"/],
+    [["help", "serch"], /Unknown command "serch"\. Did you mean "search"\?/],
+    [["help", "search", "extra"], /help takes one command/],
+    [["frobnicate", "--help"], /Unknown command "frobnicate"/],
+  ]) {
+    const { io, err } = harness();
+    assert.equal(await run(args, io), 2, `${args.join(" ")}: exit 2`);
+    const lines = err.join("\n").split("\n");
+    assert.equal(lines.length, 2, `${args.join(" ")}: message + one pointer line, not the whole help`);
+    assert.match(lines[0], message, `${args.join(" ")}: the useful message`);
+    assert.match(lines[1], /Run "stashpad --help" for all commands\./, `${args.join(" ")}: where the help is`);
+    assert.doesNotMatch(err.join("\n"), /^Usage:/m, `${args.join(" ")}: no full help`);
+  }
+});
+
 test("a wrong option value is a usage error, a store problem stays 1", async () => {
   const dir = freshDir();
   const cases = [
-    [["feedback", "db-choice", "--signal", "bad", "--dir", dir], /signal must be one of/],
-    [["handoff", "leave", "--text", "hi", "--expires-days", "abc", "--dir", dir], /expires-days must be a whole number/],
+    [["feedback", "db-choice", "--signal", "bad", "--dir", dir], /--signal must be one of helpful, stale, wrong, not "bad"\./],
+    [["handoff", "leave", "--text", "hi", "--expires-days", "abc", "--dir", dir], /--expires-days must be a whole number from 1 to 90, not "abc"\./],
     [["list", "--kind", "bogus", "--dir", dir], /unknown kind/],
     [["search", "x", "--source-type", "bogus", "--dir", dir], /unknown source type/],
   ];
@@ -241,7 +318,7 @@ test("number options accept plain digits only, not what Number() coerces", async
     [["search", "x", "--limit", "0x5", "--dir", dir], /--limit must be a whole number/],
     [["entities", "--limit", " 3 ", "--dir", dir], /--limit must be a whole number/],
     [["brief", "--max-chars", "1e3", "--dir", dir], /--max-chars must be a whole number/],
-    [["handoff", "leave", "--text", "hi", "--expires-days", "1e1", "--dir", dir], /expires-days must be a whole number/],
+    [["handoff", "leave", "--text", "hi", "--expires-days", "1e1", "--dir", dir], /--expires-days must be a whole number from 1 to 90, not "1e1"\./],
   ];
   for (const [args, message] of cases) {
     const { io, err } = harness();
@@ -259,7 +336,7 @@ test("a negative number gets the option's range, not Node's ambiguous-argument t
     [["shown", "--limit", "-3", "--dir", dir], "--limit must be a whole number from 1 to 1000"],
     [["ui", "--port", "-5", "--dir", dir], "--port must be a whole number from 0 to 65535"],
     [["brief", "--max-chars", "-300", "--dir", dir], "--max-chars must be a whole number from 300 to 20000"],
-    [["handoff", "leave", "--text", "hi", "--expires-days", "-1", "--dir", dir], "expires-days must be a whole number from 1 to 90."],
+    [["handoff", "leave", "--text", "hi", "--expires-days", "-1", "--dir", dir], "--expires-days must be a whole number from 1 to 90, not \"-1\"."],
     [["search", "pnpm", "--limit", "-1.5", "--dir", dir], "--limit must be a whole number from 1 to 100"],
   ];
   for (const [args, message] of cases) {
@@ -549,7 +626,9 @@ test("the remaining write commands print one JSON object with --json (#75)", asy
   assert.equal(typeof snap.value.files, "number");
   const name = snap.value.name;
   const dry = await runJson(["restore", name, "--dir", dir]);
-  assert.deepEqual(dry.value, { status: "dry-run", name });
+  assert.equal(dry.value.status, "dry-run");
+  assert.equal(dry.value.name, name);
+  assert.equal(dry.value.nothingToChange, true);
   const restored = await runJson(["restore", name, "--dir", dir, "--yes"]);
   assert.equal(restored.value.status, "restored");
   assert.equal(restored.value.name, name);
@@ -653,14 +732,17 @@ test("restore without --yes rejects names the real run refuses (#127)", async ()
   assert.equal(await run(["restore", missing, "--dir", dir, "--yes"], noFolderYes.io), 1);
   assert.equal(noFolder.err.join("\n"), noFolderYes.err.join("\n"));
 
-  // A real snapshot still gets today's two-line preview and the dry-run JSON.
+  // A real snapshot gets the preview and the dry-run JSON.
   const good = h();
   assert.equal(await run(["restore", real, "--dir", dir], good.io), 0);
-  assert.match(good.out.join("\n"), new RegExp(`^Would put snapshot ${real} back into `));
+  assert.match(good.out.join("\n"), new RegExp(`^Restoring ${real} would not change any memory`));
   assert.match(good.out.join("\n"), /^Nothing changed\. Run again with --yes to do it\.$/m);
   const goodJson = h();
   assert.equal(await run(["restore", real, "--dir", dir, "--json"], goodJson.io), 0);
-  assert.deepEqual(JSON.parse(goodJson.out[0]), { status: "dry-run", name: real });
+  const goodValue = JSON.parse(goodJson.out[0]);
+  assert.equal(goodValue.status, "dry-run");
+  assert.equal(goodValue.name, real);
+  assert.equal(goodValue.nothingToChange, true);
 
   // Nothing in the store changed: no safety snapshot, no new audit line, memory intact.
   assert.deepEqual(await snapshotList(), before.snapshots, "no new snapshot from a refused preview");
