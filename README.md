@@ -130,10 +130,10 @@ A remembered "we run `npm run lint`" or "the pool lives in `src/db.ts`" outlives
 ```text
 $ stashpad verify
 Verified 7 memories against /work/shop: 1 confirmed, 1 drifted, 3 broken, 1 contradicted, 1 unchecked.
-broken        express-major  (fact, trust 35/100)
-    broken        the memory says Express 4; package.json has ^5.0.1
 contradicted  tests-jest  (fact, trust 30/100)
     contradicted  this memory relies on Jest; the memory tests-vitest (2026-12-04) says: "We replaced Jest with Vitest for speed."
+broken        express-major  (fact, trust 35/100)
+    broken        the memory says Express 4; package.json has ^5.0.1
 ```
 
 The verdict travels with the memory: every search result and every `get` carries `check` (verdict, trust score, the finding that decided it), a disproved memory moves down in search and recall (drifted x0.85, broken x0.6, contradicted x0.5; pins are never lowered), and after an agent edits a file the `post-tool` hook names the memories that edit just disproved. Nothing is rewritten: `stashpad verify --propose` puts a corrected memory (a moved path) or an ending request (with the evidence) in the review queue, and `--changed`, `--since <revision>` and `--strict` make it a check for CI or a git hook. Fixed rules, local reads, no model. See [docs/VERIFY.md](docs/VERIFY.md) for every rule and its limits.

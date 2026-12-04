@@ -39,6 +39,8 @@ export const VERDICTS = ["confirmed", "drifted", "broken", "contradicted", "unch
 // What a verdict does to a memory's place in search. Pinned memories are never lowered (rank.mjs).
 export const VERIFY_FACTORS = { confirmed: 1, unchecked: 1, drifted: 0.85, broken: 0.6, contradicted: 0.5 };
 export const MAX_EVIDENCE = 12;
+const MAX_BLOBS = 200;
+const MAX_EXTRA_GIT_CALLS = 20;
 // Trust score: where the memory came from, then what the checks and people said about it.
 const BASE_TRUST = { "user-stated": 80, "agent-inferred": 60, external: 50 };
 const VERDICT_POINTS = { confirmed: 15, unchecked: 0, drifted: -20, broken: -45, contradicted: -50 };
@@ -131,12 +133,20 @@ export function verifier(dir, { cwd = process.cwd(), env = process.env, today = 
 
   // The earlier version of changed anchored files, from git, fetched once for the whole round.
   let blobs = null;
+  const asked = new Set();
+  let extraCalls = 0;
   const blobOf = (hash) => {
     if (!history || !/^[0-9a-f]{40}$/.test(hash)) return null;
     if (blobs === null) {
       const wanted = [hash];
       for (const files of Object.values(anchors)) for (const h of Object.values(files)) wanted.push(h);
-      blobs = quiet(() => gitBlobs(root, wanted, { env }), new Map());
+      for (const h of [...new Set(wanted)].slice(0, MAX_BLOBS)) asked.add(h);
+      blobs = quiet(() => gitBlobs(root, [...asked], { env, maxIds: MAX_BLOBS }), new Map());
+    } else if (!asked.has(hash) && extraCalls < MAX_EXTRA_GIT_CALLS) {
+      // A store with more anchored files than one batch holds: this one is asked for by itself.
+      asked.add(hash);
+      extraCalls += 1;
+      for (const [id, text] of quiet(() => gitBlobs(root, [hash], { env }), new Map())) blobs.set(id, text);
     }
     return blobs.get(hash) ?? null;
   };

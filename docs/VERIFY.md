@@ -62,7 +62,7 @@ A sentence that speaks of removal ("we dropped `moment`", "src/legacy/main.ts wa
 **The other memories and what people said:**
 
 - the latest feedback: `stale` makes it drifted, `wrong` contradicted (`stashpad feedback`, `stashpad_feedback`);
-- a memory of the same day or newer says the thing was given up ("replaced Jest with Vitest", "no longer uses `left-pad`", "instead of Redux"), and this one still relies on it in a sentence of its own: contradicted, quoting that sentence;
+- a memory of the same day or newer says the thing was given up ("replaced Jest with Vitest", "switched from Yarn to pnpm", "no longer uses `left-pad`.", "instead of Redux, …"), and this one still relies on it in a sentence of its own: contradicted, quoting that sentence. The name must be the thing given up, written with a capital, a digit or in backticks: "replaced the README intro", "dropped Windows support" and "no longer use Node 18 in CI" contradict nothing;
 - `name@1` here and `name@2` in a newer memory, when no manifest can decide.
 
 ## The trust score
@@ -140,7 +140,7 @@ Results come most doubtful first (contradicted, broken, drifted, confirmed, unch
 - It checks what can be checked mechanically. "We chose Postgres because of concurrent writers" has nothing to hold against the code and stays `unchecked`; `confirmed` means "what could be checked holds", not "every word is true". A function that kept its name and its line but changed what it does further down is still confirmed.
 - A path, script or package the text names is held against this project. A memory about another repository, or an example path, will read as broken; keep such notes in the global store, which is never held against a project.
 - The by-region check needs the earlier version in git (ever added or committed) and a file of at most 1 MB; without it a changed file is `drifted`. Names are matched as whole words, case-sensitive; only names written in backticks count.
-- Contradictions between memories are found by fixed phrases in English and Dutch ("replaced X", "no longer uses X", "instead of X", "in plaats van X", …). Two memories that disagree in other words are not found; `stashpad duplicates` and the review page's conflict list cover near-copies.
+- Contradictions between memories are found by fixed phrases in English and Dutch ("replaced X with", "switched from X to", "no longer uses X", "instead of X", "in plaats van X", …). Two memories that disagree in other words are not found; `stashpad duplicates` and the review page's conflict list cover near-copies.
 - Versions are compared with the lowest version a range allows; unusual ranges (`*`, `latest`, a git URL, `workspace:*`) are skipped. Nested `package.json` files count only in a workspace. Lock files are not read.
 - What a text names is held against the project the store lives in (`.stashpad/memories` in it, or any store folder inside it). A store kept elsewhere (`STASHPAD_DIR` or `--dir` outside the project) may serve several projects, so there only anchors, feedback and other memories are checked. The global store is never held against a project.
 - One search verifies at most the 100 best matches. `--since` compares two commits and adds `git status`; like the handoff hook, it runs git only in the folder you are working in.

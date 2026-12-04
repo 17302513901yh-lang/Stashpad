@@ -112,6 +112,9 @@ test("claims: a sentence about removal or a plan names things that may be absent
   assert.deepEqual(claimsOf("Write docs/TUTORIAL.md.", "task"), ["path:docs/TUTORIAL.md (absent)"]);
   const found = extractClaims("We replaced Redux with Zustand, and stopped using `moment`. Removed the old code.");
   assert.deepEqual(found.replaced.map((r) => r.term), ["Redux", "moment"], "a plain lowercase word after 'removed' is not a named thing");
+  // The name must be the thing that was given up, not a word before another noun.
+  assert.deepEqual(extractClaims("We replaced README badges with text. Dropped Windows support. We no longer use Node 18 in CI, and removed Docker from the laptop setup.").replaced, []);
+  assert.deepEqual(extractClaims("Switched from Yarn to pnpm; we use Podman instead of Docker.").replaced.map((r) => r.term), ["Yarn", "Docker"]);
   assert.equal(extractClaims("The project has no runtime dependencies.").zeroDeps, "The project has no runtime dependencies.");
   assert.equal(extractClaims("The parser has no dependencies besides node.").zeroDeps, null, "about one part, not the project");
   assert.equal(extractClaims("We dropped the rule of no external dependencies.").zeroDeps, null);

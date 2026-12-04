@@ -15,8 +15,11 @@ const REMOVAL = /\b(?:removed?|removing|deleted?|deleting|dropped|dropping|no lo
 const PLANNED = /\b(?:todo|to-do|will (?:add|create|write|introduce)|plans? to|planned|not yet|to be (?:added|created|written)|nog niet|gaan we)\b/i;
 const ZERO_DEPS = /\b(?:no|zero|without(?: any)?|geen)\s+(?:runtime\s+|external\s+|third-party\s+|npm\s+)?(?:dependenc(?:y|ies)|afhankelijkheden)\b|\bdependency-free\b/i;
 const WHOLE_PROJECT = /\b(?:project|package|repo|repository|codebase|code base|library|app|application|tool|cli|runtime|external|third-party|dependency-free)\b/i;
-// What a newer memory says was given up: "replaced Jest", "no longer uses `left-pad`", "instead of Redux".
-const GIVEN_UP = /\b(?:replaced|replaces|replacing|migrated (?:away )?from|migrating (?:away )?from|switched (?:away )?from|moved (?:away )?from|no longer us(?:e|es|ing)|stopped using|dropped|removed|deprecated|instead of|in plaats van|gestopt met|overgestapt van)\s+(?:the\s+|our\s+|de\s+|het\s+)?(`[^`\n]{1,60}`|[A-Za-z][A-Za-z0-9.+#_-]{1,40})/gi;
+// What a newer memory says was given up: "replaced Jest with Vitest", "no longer uses `left-pad`",
+// "instead of Redux, …". Only when the thing itself is what was given up: the name must be followed
+// by "with", "by", "to", "for", a clause or the end of the sentence, so "replaced the README intro",
+// "no longer use Node 18 in CI" and "dropped Windows support" name nothing here.
+const GIVEN_UP = /\b(?:replaced|replaces|replacing|migrated (?:away )?from|migrating (?:away )?from|switched (?:away )?from|moved (?:away )?from|no longer us(?:e|es|ing)|stopped using|instead of|in plaats van|gestopt met|overgestapt van)\s+(?:the\s+|our\s+|de\s+|het\s+)?(`[^`\n]{1,60}`|[A-Za-z][A-Za-z0-9.+#_-]{1,40})(?=\s+(?:with|by|to|in favou?r of|for|we|and|but|because|since|door|voor|naar|met|en|maar|omdat)\b|\s*[.,;:)!?]|\s*$)/gi;
 
 const SCRIPT_RUNNERS = /\b(npm|pnpm|yarn|bun)\s+(?:(run|run-script)\s+)?([A-Za-z0-9][A-Za-z0-9:_.-]{0,60})/g;
 const NPM_SHORT = new Set(["test", "start", "stop", "restart"]);
@@ -152,7 +155,7 @@ export function extractClaims(body, { kind = "fact" } = {}) {
 
 // A cheap test before the full reading: can this text say that something was given up, or state an
 // exact name@version? Most memories cannot, and a search need not read those twice.
-const GIVEN_UP_WORDS = /\b(?:replac|migrat|switched|moved|no longer|stopped using|dropped|removed|deprecated|instead of|in plaats van|gestopt met|overgestapt van)/i;
+const GIVEN_UP_WORDS = /\b(?:replac|migrat|switched|moved|no longer|stopped using|instead of|in plaats van|gestopt met|overgestapt van)/i;
 export const mayContradict = (body) => GIVEN_UP_WORDS.test(body) || /@v?\d/.test(body);
 
 // Does a text name this term as a whole word (letters, digits, "_" and "$" on either side break it)?
