@@ -3,6 +3,7 @@
 // memory). Idea from the MCP reference memory server (lock file made with O_EXCL, stale lock broken
 // when its process is gone or it is too old); this is a fresh implementation, not a copy.
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
+import { hostname } from "node:os";
 import { resolve, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { StoreError } from "./errors.mjs";
@@ -10,6 +11,7 @@ import { StoreError } from "./errors.mjs";
 export const LOCK_FILE = ".stashpad.lock";
 const STALE_MS = 30_000;
 const WAIT_MS = 5_000; // STASHPAD_LOCK_WAIT_MS overrides it (used by tests)
+const HOST = hostname();
 const held = new Map(); // resolved dir -> { token, depth }
 const pause = new Int32Array(new SharedArrayBuffer(4));
 
@@ -27,6 +29,17 @@ function processAlive(pid) {
 const BUSY = new Set(["EEXIST", "EPERM", "EACCES", "EBUSY", "ENOENT"]);
 const HALF_WRITTEN_MS = 2_000;
 
+// Whether the process that wrote this lock is gone. A holder on this computer is judged by its
+// process id alone: while it runs the lock is never broken, however long the write takes. Age
+// (STALE_MS) only decides when the process cannot be checked from here: the lock was written on
+// another computer (a shared folder), or it names no usable process id.
+function holderGone(data) {
+  const local = typeof data.host !== "string" || data.host === HOST;
+  if (local && Number.isInteger(data.pid) && data.pid > 0) return !processAlive(data.pid);
+  const at = Number(data.at);
+  return !Number.isFinite(at) || Date.now() - at > STALE_MS;
+}
+
 // Returns the lock's token when it is stale, or null when it is held (or cannot be judged yet).
 function staleToken(path) {
   let text;
@@ -37,8 +50,7 @@ function staleToken(path) {
   }
   try {
     const data = JSON.parse(text);
-    // The store is a local folder, so the process that holds the lock runs on this computer.
-    return Date.now() - Number(data.at) > STALE_MS || !processAlive(data.pid) ? String(data.token) : null;
+    return holderGone(data) ? String(data.token) : null;
   } catch {
     // Just created and not written yet, or left half-written by a crash: only old ones are stale.
     try {
@@ -87,7 +99,7 @@ function tryCreate(path, token) {
     throw error;
   }
   try {
-    writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now(), token }));
+    writeSync(fd, JSON.stringify({ pid: process.pid, host: HOST, at: Date.now(), token }));
   } finally {
     closeSync(fd);
   }

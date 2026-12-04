@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { LOCK_FILE, withStoreLock } from "../src/lock.mjs";
@@ -84,4 +84,43 @@ test("many processes at once still lose nothing (stress)", async () => {
   await Promise.all(["d", "e", "f", "g", "h", "i"].map((p) => writer(dir, p, 10)));
   assert.equal(readdirSync(dir).filter((n) => n.endsWith(".md")).length, 60);
   assert.equal(readdirSync(dir).some((n) => n.endsWith(".tmp") || n.endsWith(".break")), false);
+});
+
+// Regression: a lock older than 30 seconds was broken although its process was still writing.
+test("an old lock is not broken while the process that holds it still runs", async () => {
+  const dir = fresh();
+  mkdirSync(dir, { recursive: true });
+  const holder = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
+  await new Promise((done) => holder.once("spawn", done));
+  writeFileSync(join(dir, LOCK_FILE), JSON.stringify({ pid: holder.pid, host: hostname(), at: Date.now() - 10 * 60_000, token: "long-writer" }));
+  process.env.STASHPAD_LOCK_WAIT_MS = "200";
+  try {
+    assert.throws(() => saveMemory(dir, { id: "late", kind: "fact", text: "Must wait for the long writer.", sourceType: "user", sourceRef: "t" }), /busy/);
+    assert.equal(existsSync(join(dir, LOCK_FILE)), true, "the live holder keeps its lock");
+    // Once the holder is gone the same lock is broken at once.
+    const gone = new Promise((done) => holder.once("exit", done));
+    holder.kill();
+    await gone;
+    saveMemory(dir, { id: "late", kind: "fact", text: "Saved after the long writer went away.", sourceType: "user", sourceRef: "t" });
+    assert.equal(existsSync(join(dir, LOCK_FILE)), false);
+  } finally {
+    delete process.env.STASHPAD_LOCK_WAIT_MS;
+    holder.kill();
+  }
+});
+
+test("a lock from another computer is judged by its age, because its process cannot be checked", () => {
+  const dir = fresh();
+  mkdirSync(dir, { recursive: true });
+  const lock = (at) => writeFileSync(join(dir, LOCK_FILE), JSON.stringify({ pid: process.pid, host: "some-other-computer.invalid", at, token: "remote" }));
+  process.env.STASHPAD_LOCK_WAIT_MS = "200";
+  try {
+    lock(Date.now());
+    assert.throws(() => saveMemory(dir, { id: "r1", kind: "fact", text: "A fresh remote lock is respected.", sourceType: "user", sourceRef: "t" }), /busy/);
+    lock(Date.now() - 10 * 60_000);
+    saveMemory(dir, { id: "r1", kind: "fact", text: "An old remote lock is broken.", sourceType: "user", sourceRef: "t" });
+    assert.equal(existsSync(join(dir, LOCK_FILE)), false);
+  } finally {
+    delete process.env.STASHPAD_LOCK_WAIT_MS;
+  }
 });
