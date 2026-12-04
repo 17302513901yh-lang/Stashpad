@@ -22,7 +22,7 @@ Quick start in other languages: [Bahasa Indonesia](docs/README.id.md) · [简体
 
 ```bash
 npm install -g stashpad
-stashpad setup                  # prints the MCP settings for your agent app (generic, claude-code, vscode, codex, opencode)
+stashpad setup                  # prints the MCP settings for your agent app (generic, claude-code, vscode, codex, opencode, gemini, cline)
 stashpad doctor --client        # starts the server the way your agent app does and checks it answers
 ```
 
@@ -35,7 +35,7 @@ Claude Code users can install the plugin instead, which also adds the hooks belo
 - **Your agent stops forgetting after compaction.** Pinned rules and the latest handoff come back at the start of every session and right after `/compact`.
 - **Rules you set stay in front of the agent.** `stashpad pin` keeps the few rules that matter in every brief; each prompt gets only the memories that clearly match it, once per session.
 - **Memory that knows when the code moved on.** Anchor a memory to its files and recall says "changed since saved", follows a renamed file and skips a memory whose files are gone. Decisions keep why they were made and what lost (`stashpad decide`).
-- **Nothing ends up in memory behind your back.** Agent, tool and web notes wait for a person; near-copies, secrets and hidden text are refused.
+- **Nothing ends up in memory behind your back.** Agent, tool and web notes wait for a person; near-copies, secrets and hidden text are refused. Say "remember that …" and the sentence is proposed for review, not saved on its own; text between `<private>` and `</private>` is never stored.
 - **You can read, fix and keep it.** Memories are Markdown files with a source and dates, in your project, in git if you want. Old facts are ended, never overwritten.
 - **You see what the agent got.** `stashpad shown` lists which memories were put in front of the agent and how many characters, and a status line keeps the review queue in view.
 - **It keeps working.** One store per project (worktrees share it), a lock for parallel writers, snapshots before changes, `doctor` that says what to fix.
@@ -68,7 +68,7 @@ stashpad handoff leave --text "Half done: auth. Next: tests."   # a note the nex
 stashpad sync-agents AGENTS.md  # put the brief in a file agents already read (no MCP needed)
 ```
 
-With the Claude Code plugin these run as hooks: at session start and after compaction, on each prompt (each memory once per session), before a file is edited (the memories anchored to that file), and before compaction and at session end (an automatic handoff with the branch and uncommitted files; a session that crashed is noticed at the next start). Pause them per project with `stashpad hooks off`; add `stashpad setup claude-code --status-line` for a status bar line. See [docs/HOOKS.md](docs/HOOKS.md). Agents: read [AGENT-GUIDE.md](AGENT-GUIDE.md).
+With the Claude Code plugin these run as hooks: at session start and after compaction, on each prompt (each memory once per session), before a file is edited (the memories anchored to that file, decisions first), and before compaction and at session end (an automatic handoff with the branch and uncommitted files; a session that crashed is noticed at the next start). The last two also queue a sentence such as "remember that …", "from now on …", "always …" or "never …" (and the Dutch forms) as a preference that waits for review. Pause them per project with `stashpad hooks off`; add `stashpad setup claude-code --status-line` for a status bar line. See [docs/HOOKS.md](docs/HOOKS.md). Agents: read [AGENT-GUIDE.md](AGENT-GUIDE.md).
 
 `stashpad recall` gives the same memories the prompt hook would add: matches from the project store first, then from the global store, up to three in total and never the same memory twice. `--json` adds a `stores` object that says which store each hit came from (`project` or `global`). `--global` still means "only the global store".
 
@@ -96,6 +96,8 @@ stashpad search "nightly backup" --max-chars 2000   # each result with its best-
 stashpad timeline --around db-choice-v2   # what happened just before and after: saved, replaced, confirmed, handoffs
 stashpad entities                  # names, tools and files the memories talk about
 stashpad about Postgres            # every memory about it, and what is mentioned with it
+stashpad link db-choice-v2 tax-rules --type depends-on   # a typed link; [[id]] in a memory's text counts as one too
+stashpad links db-choice-v2 --depth 1   # its links and the memories around it (get and about take --depth too)
 stashpad confirm db-choice-v2      # still true; doctor flags agent memories nobody confirmed for 180 days
 stashpad anchor tax-rules src/billing/tax.ts   # recall and lint say when that file changes; confirm re-anchors
 stashpad anchors --changed         # anchored memories whose files changed, moved or are gone
@@ -105,6 +107,7 @@ stashpad handoff claim             # take it (a person's notes first); listing n
 stashpad feedback db-choice --signal stale   # helpful, stale or wrong; wrong also asks for it to end
 stashpad feedback --last --signal wrong      # about the memory the prompt hook gave last
 stashpad lint                      # what deserves a look; changes nothing
+stashpad stats                     # a digest: counts by kind, source and age, review queue, never shown, most recalled, size
 ```
 
 The command line, the MCP server and the review page can run at the same time: every write takes a short lock on the store.
@@ -143,7 +146,9 @@ stashpad audit
 }
 ```
 
-Nine tools: `stashpad_search`, `stashpad_get`, `stashpad_recent`, `stashpad_about`, `stashpad_save`, `stashpad_forget`, `stashpad_handoff`, `stashpad_feedback`, `stashpad_timeline`. `stashpad_save` takes optional `files` (read when a person accepts) and, for decisions, `why` and `rejected`. `stashpad_search` takes `max_chars`, `explain` and `cursor`; `stashpad_get` takes `ids` to read several memories in one call. More in [docs/ANY-AGENT.md](docs/ANY-AGENT.md): resources, prompts, structured answers and paging.
+Nine tools: `stashpad_search`, `stashpad_get`, `stashpad_recent`, `stashpad_about`, `stashpad_save`, `stashpad_forget`, `stashpad_handoff`, `stashpad_feedback`, `stashpad_timeline`. `stashpad_save` takes optional `files` (read when a person accepts) and, for decisions, `why` and `rejected`. `stashpad_search` takes `max_chars`, `explain` and `cursor`; `stashpad_get` takes `ids` to read several memories in one call. The server also offers resources (`stashpad://brief`, `stashpad://handoff`, `stashpad://memory/<id>`) and the prompts `recall` and `handover`, and gives structured answers to clients on protocol version 2025-06-18 or later. More in [docs/ANY-AGENT.md](docs/ANY-AGENT.md).
+
+For a client that wants an address instead of a command, `stashpad mcp --http [--port N]` serves the same tools over HTTP on this computer only, with a bearer token on every request. See [docs/HTTP.md](docs/HTTP.md).
 
 ## Check it, import into it
 
@@ -153,6 +158,9 @@ stashpad import notes.jsonl            # queue memories from an export; they wai
 stashpad export --out memories.jsonl   # current memories as JSON Lines, for a script or another store (--all adds ended ones)
 stashpad export --format full --out backup.json   # a backup that restores exactly: all fields, ended memories, pins, anchors, links
 stashpad import backup.json --restore  # put that backup back as it was (shows what it would do; --yes does it)
+stashpad export --format obsidian --out vault/   # files for another tool: obsidian, claude-memory or cursor-mdc (export only)
+stashpad eval --dataset questions.jsonl   # hit@k, recall@k and MRR on a benchmark file you supply (LongMemEval, LoCoMo or JSON Lines)
+stashpad sync-check                    # is a store shared through git ready: union merge for the logs, conflict markers, diverged ids (--fix)
 stashpad save <id> --kind fact --source-type user --source-file notes.txt --text "..."   # keeps a copy of the raw source
 ```
 
@@ -231,7 +239,7 @@ Ideas, bug reports and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBU
 
 If Stashpad is useful to you, a ⭐ on [GitHub](https://github.com/laaielichter/Stashpad) helps other people find it.
 
-Thanks to everyone who has contributed: [@17302513901yh-lang](https://github.com/17302513901yh-lang), [@jay23606](https://github.com/jay23606), [@Daiyuanranfeng](https://github.com/Daiyuanranfeng), [@sunxiuguo](https://github.com/sunxiuguo), [@harshitNegi0001](https://github.com/harshitNegi0001) and [@ghozali25](https://github.com/ghozali25).
+Thanks to everyone who has contributed: [@17302513901yh-lang](https://github.com/17302513901yh-lang), [@jay23606](https://github.com/jay23606), [@Daiyuanranfeng](https://github.com/Daiyuanranfeng), [@sunxiuguo](https://github.com/sunxiuguo), [@harshitNegi0001](https://github.com/harshitNegi0001), [@ghozali25](https://github.com/ghozali25), [@bfs2021](https://github.com/bfs2021), [@Aaqibhafeezkhan](https://github.com/Aaqibhafeezkhan), [@abhicodes-007](https://github.com/abhicodes-007), [@Aadithya-kl](https://github.com/Aadithya-kl), [@Beehtrix](https://github.com/Beehtrix), [@DesolateYH](https://github.com/DesolateYH), [@haseemajaz](https://github.com/haseemajaz), [@monkey9-Cyber-cat-Spidy](https://github.com/monkey9-Cyber-cat-Spidy) and [@gardemia-desing](https://github.com/gardemia-desing).
 
 ## License
 

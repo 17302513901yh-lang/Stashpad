@@ -1,4 +1,4 @@
-Follows README version 0.4
+Follows README version 0.5
 
 # Stashpad
 
@@ -12,7 +12,7 @@ Bekerja dengan Claude Code, Codex, OpenCode, Cursor, VS Code, Gemini CLI, dan kl
 
 ```bash
 npm install -g stashpad
-stashpad setup                  # prints the MCP settings for your agent app (generic, claude-code, vscode, codex, opencode)
+stashpad setup                  # prints the MCP settings for your agent app (generic, claude-code, vscode, codex, opencode, gemini, cline)
 stashpad doctor --client        # starts the server the way your agent app does and checks it answers
 ```
 
@@ -25,7 +25,7 @@ Pengguna Claude Code dapat memasang plugin sebagai gantinya, yang juga menambahk
 - **Agen Anda berhenti lupa setelah compaction.** Aturan yang dipin dan handoff terbaru kembali di awal setiap sesi dan tepat setelah `/compact`.
 - **Aturan yang Anda tetapkan tetap berada di hadapan agen.** `stashpad pin` menjaga beberapa aturan yang penting dalam setiap brief; setiap prompt hanya mendapatkan memori yang jelas cocok, sekali per sesi.
 - **Memori yang tahu ketika kode sudah berubah.** Tautkan memori ke file-nya dan recall akan mengatakan "changed since saved" (berubah sejak disimpan), mengikuti file yang diganti namanya, dan melewati memori yang file-nya sudah hilang. Keputusan menyimpan alasan dibuatnya dan apa yang dikalahkan (`stashpad decide`).
-- **Tidak ada yang masuk ke memori tanpa sepengetahuan Anda.** Catatan agen, tool, dan web menunggu seseorang; salinan yang hampir sama, rahasia, dan teks tersembunyi ditolak.
+- **Tidak ada yang masuk ke memori tanpa sepengetahuan Anda.** Catatan agen, tool, dan web menunggu seseorang; salinan yang hampir sama, rahasia, dan teks tersembunyi ditolak. Katakan "remember that …" dan kalimat itu diusulkan untuk ditinjau, tidak langsung disimpan; teks di antara `<private>` dan `</private>` tidak pernah disimpan.
 - **Anda bisa membaca, memperbaiki, dan menyimpannya.** Memori adalah file Markdown dengan sumber dan tanggal, di proyek Anda, di git jika mau. Fakta lama diakhiri, tidak pernah ditimpa.
 - **Anda melihat apa yang diterima agen.** `stashpad shown` menampilkan memori mana yang diberikan kepada agen dan berapa karakternya, dan status line menjaga antrean peninjauan tetap terlihat.
 - **Terus bekerja.** Satu store per proyek (worktree berbagi store yang sama), lock untuk penulis paralel, snapshot sebelum perubahan, `doctor` yang mengatakan apa yang harus diperbaiki.
@@ -40,6 +40,6 @@ stashpad handoff leave --text "Half done: auth. Next: tests."   # a note the nex
 stashpad sync-agents AGENTS.md  # put the brief in a file agents already read (no MCP needed)
 ```
 
-Dengan plugin Claude Code, perintah-perintah ini berjalan sebagai hooks: saat sesi dimulai dan setelah compaction, pada setiap prompt (setiap memori sekali per sesi), dan sebelum compaction serta di akhir sesi (handoff otomatis berisi branch dan file yang belum di-commit; sesi yang crash akan ketahuan saat sesi berikutnya dimulai). Jeda hooks per proyek dengan `stashpad hooks off`; tambahkan `stashpad setup claude-code --status-line` untuk baris status. Lihat [docs/HOOKS.md](HOOKS.md). Agen: baca [AGENT-GUIDE.md](../AGENT-GUIDE.md).
+Dengan plugin Claude Code, perintah-perintah ini berjalan sebagai hooks: saat sesi dimulai dan setelah compaction, pada setiap prompt (setiap memori sekali per sesi), sebelum sebuah file diedit (memori yang ditautkan ke file itu, keputusan lebih dulu), dan sebelum compaction serta di akhir sesi (handoff otomatis berisi branch dan file yang belum di-commit; sesi yang crash akan ketahuan saat sesi berikutnya dimulai). Dua hook terakhir juga memasukkan kalimat seperti "remember that …", "from now on …", "always …", atau "never …" ke antrean tinjauan sebagai preferensi. Jeda hooks per proyek dengan `stashpad hooks off`; tambahkan `stashpad setup claude-code --status-line` untuk baris status. Lihat [docs/HOOKS.md](HOOKS.md). Agen: baca [AGENT-GUIDE.md](../AGENT-GUIDE.md).
 
 Untuk yang lainnya, lihat [README berbahasa Inggris](../README.md).
