@@ -16,6 +16,8 @@
 
 Works with Claude Code, Codex, OpenCode, Cursor, VS Code, Gemini CLI and any other MCP client, or with no MCP at all (plain commands and an `AGENTS.md` block). No model, no cloud, no dependencies: Node 20 or newer.
 
+**New in 0.6.0: memory that is checked against the code.** `stashpad verify` holds every memory against the repository as it is now and gives it a verdict (`confirmed`, `drifted`, `broken`, `contradicted` or `unchecked`), the evidence and a trust score from 0 to 100. The verdict comes with every search result and every `get`, and fixes go to the review queue, never straight into the store. See [Memory that stays true](#memory-that-stays-true).
+
 Quick start in other languages: [Bahasa Indonesia](docs/README.id.md) · [简体中文](docs/README.zh-CN.md) · [Español](docs/README.es.md).
 
 ## Quickstart
@@ -34,7 +36,7 @@ Claude Code users can install the plugin instead, which also adds the hooks belo
 
 - **Your agent stops forgetting after compaction.** Pinned rules and the latest handoff come back at the start of every session and right after `/compact`.
 - **Rules you set stay in front of the agent.** `stashpad pin` keeps the few rules that matter in every brief; each prompt gets only the memories that clearly match it, once per session.
-- **Memory that knows when the code moved on.** Anchor a memory to its files and recall says "changed since saved", follows a renamed file and skips a memory whose files are gone. Decisions keep why they were made and what lost (`stashpad decide`).
+- **Memory that knows when the code moved on.** Anchor a memory to its files and recall says "changed since saved", follows a renamed file and skips a memory whose files are gone. `stashpad verify` holds each memory against the code (files, scripts, packages, versions) and against newer memories, and gives it a verdict and a trust score. Decisions keep why they were made and what lost (`stashpad decide`).
 - **Nothing ends up in memory behind your back.** Agent, tool and web notes wait for a person; near-copies, secrets and hidden text are refused. Say "remember that …" and the sentence is proposed for review, not saved on its own; text between `<private>` and `</private>` is never stored.
 - **You can read, fix and keep it.** Memories are Markdown files with a source and dates, in your project, in git if you want. Old facts are ended, never overwritten.
 - **You see what the agent got.** `stashpad shown` lists which memories were put in front of the agent and how many characters, and a status line keeps the review queue in view.
@@ -136,7 +138,7 @@ broken        express-major  (fact, trust 35/100)
     broken        the memory says Express 4; package.json has ^5.0.1
 ```
 
-The verdict travels with the memory: every search result and every `get` carries `check` (verdict, trust score, the finding that decided it), a disproved memory moves down in search and recall (drifted x0.85, broken x0.6, contradicted x0.5; pins are never lowered), and after an agent edits a file the `post-tool` hook names the memories the edited file now disproves. Nothing is rewritten: `stashpad verify --propose` puts a corrected memory (a moved path) or an ending request (with the evidence) in the review queue, and `--changed`, `--since <revision>` and `--strict` make it a check for CI or a git hook. Fixed rules, local reads, no model. See [docs/VERIFY.md](docs/VERIFY.md) for every rule and its limits.
+The verdict travels with the memory: every search result and every `get` carries `check` (verdict, trust score, the finding that decided it), a disproved memory moves down in search and recall (drifted x0.85, broken x0.6, contradicted x0.5; pins are never lowered), and after an agent edits a file the `post-tool` hook names the memories the edited file now disproves. Nothing is rewritten: `stashpad verify --propose` puts a corrected memory (a moved path) or an ending request (with the evidence) in the review queue, and `--changed`, `--since <revision>` and `--strict` make it a check for CI or a git hook (renamed files, new folders, names with non-ASCII letters and a store in one package of a monorepo are all matched). Versions are compared as ranges, so "Express 4" agrees with `^4.18.2` and "Node 20" with `>=18`. A `stale` or `wrong` mark counts until a person confirms the memory or rejects the ending a `wrong` mark asked for. Fixed rules, local reads, no model. See [docs/VERIFY.md](docs/VERIFY.md) for every rule and its limits.
 
 `stashpad timeline` lists what happened, newest first, from the audit log, the handoffs and the supersede chains: `--around <id|date>` (with `--days N` each way), `--since`, `--until`, or `--days N` for the last N days; `--limit` and `--cursor` page through it.
 

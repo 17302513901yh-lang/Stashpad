@@ -2,7 +2,7 @@
 
 Stashpad does not depend on one model or one company. There are three ways in; use whichever your agent supports. They all read and write the same plain files.
 
-1. **Plain commands.** Any agent that can run a shell command can use `stashpad search`, `stashpad save`, `stashpad brief` and `stashpad handover`. See `AGENT-GUIDE.md`.
+1. **Plain commands.** Any agent that can run a shell command can use `stashpad search`, `stashpad save`, `stashpad brief`, `stashpad handover` and `stashpad verify` (is each memory still true for the code as it is now). See `AGENT-GUIDE.md`.
 2. **MCP (open standard).** Any MCP client can start `stashpad mcp` over stdio and gets nine tools. Run `stashpad setup` (or `stashpad setup opencode`, `codex`, `vscode`, `claude-code`) to print the settings. Stashpad prints them and never edits your client's files.
 3. **A file the agent already reads.** `stashpad sync-agents AGENTS.md` puts a short brief between markers in `AGENTS.md`, which many agents read at the start. Run it again to refresh. Text outside the markers is not touched. That file then holds copies of your memories, so do not commit it if they are private.
 

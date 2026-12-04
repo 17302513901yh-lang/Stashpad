@@ -21,7 +21,7 @@ and a person decides what is kept. Read this once, then use the table below.
 | see what happened and when | `stashpad_timeline` | changes, handoffs and replaced memories, newest first; `around` a memory id or a date |
 
 If your client does not run MCP, use the CLI. The commands are:
-`search`, `get`, `save`, `decide`, `forget`, `history`, `review`, `accept`, `reject`, `audit`.
+`search`, `get`, `save`, `decide`, `forget`, `history`, `review`, `accept`, `reject`, `audit`, `verify`.
 `eval` checks the tool itself. `import` is for a person: it queues an export for review.
 Add `--json` for machine-readable output. Commands that change the store print exactly one JSON object on stdout (warnings stay on stderr); the keys are:
 
@@ -104,13 +104,13 @@ Every search result and every `get` carries `check: { verdict, trust_score, why 
 
 - `confirmed`: what could be checked holds (the anchored file is as it was, the script, path, package or version it names is there). Rely on it as far as its `trust` allows.
 - `unchecked`: it says nothing that can be checked. Not a warning.
-- `drifted`: its file changed or moved, or it was marked stale. Read the file before you rely on it.
+- `drifted`: its file changed or moved, it was marked stale, or a memory of the same day names another version. Read the file before you rely on it. A `stale` or `wrong` mark counts until a person confirms the memory (`stashpad confirm`) or rejects the ending a `wrong` mark asked for.
 - `broken`: something it says is no longer so; `why` says what ("`npm run lint`: package.json has no script \"lint\""). Do not act on it. If you know what is true now, propose it with `stashpad_save` and `supersedes`; otherwise mark it with `stashpad_feedback` (`stale` or `wrong`).
 - `contradicted`: a newer memory says what it relies on was replaced, or it was marked wrong. Use the newer one.
 
 `stashpad_get {id, verify: true}` returns all the evidence and the proposed fix. `stashpad_recent {verify: true}` verifies the whole store and lists what needs attention: a good first call in a project you have not seen for a while. After you edit a file, the `post-tool` hook may tell you that the edit made a memory untrue; answer it the same way. You never fix a memory in place: every correction is a proposal a person accepts.
 
-With a shell: `stashpad verify --json`, `stashpad verify <id> --json`, `stashpad verify --changed --json` (only memories about files git says changed), and `stashpad verify --propose` (queues the mechanical fixes and ending requests for a person).
+With a shell: `stashpad verify --json`, `stashpad verify <id> --json`, `stashpad verify --changed --json` (only memories about files git says changed), `stashpad verify --since main --json` (changed since a branch, tag or commit, renames included), and `stashpad verify --propose` (queues the mechanical fixes and ending requests for a person). `--strict` exits 1 when a memory is broken or contradicted, for CI or a git hook.
 
 ## Reading the output
 
