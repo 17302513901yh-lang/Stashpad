@@ -18,7 +18,7 @@ Works with Claude Code, Codex, OpenCode, Cursor, VS Code, Gemini CLI and any oth
 
 **New in 0.6.0: memory that is checked against the code.** `stashpad verify` holds every memory against the repository as it is now and gives it a verdict (`confirmed`, `drifted`, `broken`, `contradicted` or `unchecked`), the evidence and a trust score from 0 to 100. The verdict comes with every search result and every `get`, and fixes go to the review queue, never straight into the store. See [Memory that stays true](#memory-that-stays-true).
 
-Quick start in other languages: [Bahasa Indonesia](docs/README.id.md) · [简体中文](docs/README.zh-CN.md) · [Español](docs/README.es.md).
+Quick start in other languages: [Bahasa Indonesia](docs/README.id.md) · [简体中文](docs/README.zh-CN.md) · [Español](docs/README.es.md) · [Deutsch](docs/README.de.md).
 
 ## Quickstart
 
