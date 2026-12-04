@@ -8,15 +8,17 @@ import { handleMessage, TOOLS } from "./mcp.mjs";
 import { MARKER, hasSealedFiles, isInsideInstall, listSnapshots, markerRescue, readStoreFormat } from "./safety.mjs";
 import { loadStoreSynonyms } from "./synonyms.mjs";
 import { MAX_WAITING } from "./security.mjs";
-import { contentHash, saveMemory, staleMemories } from "./store.mjs";
+import { contentHash, listPending, readAuditLog, saveMemory, staleMemories } from "./store.mjs";
 import { parseMemory } from "./memory-format.mjs";
-import { encryptionOf, keyFor, openLine, readData } from "./vault.mjs";
-import { plainFilesInEncryptedStore } from "./encrypt.mjs";
+import { encryptionOf, keyFor, openLine, readMemoryData, storeAccess } from "./vault.mjs";
+import { oldSealFiles, plainFilesInEncryptedStore } from "./encrypt.mjs";
 import { STORE_FORMAT, VERSION } from "./version.mjs";
 import { ANCHORS_FILE, readAnchorsFile } from "./anchors.mjs";
 import { hooksPaused } from "./hookswitch.mjs";
 import { gitRoot } from "./locate.mjs";
 import { homedir } from "node:os";
+import { danglingLinks } from "./links.mjs";
+import { syncFindings } from "./synccheck.mjs";
 
 const ok = (name, detail) => ({ name, status: "ok", detail });
 const warn = (name, detail, fix) => ({ name, status: "warn", detail, fix });
@@ -97,11 +99,14 @@ function checkStore(dir) {
     try {
       keyFor(dir);
       const plain = plainFilesInEncryptedStore(dir);
-      checks.push(
-        plain === 0
-          ? ok("encryption", "on; every data file is sealed")
-          : warn("encryption", `on, but ${plain} file(s) are still plain text`, 'Run "stashpad encrypt" again to finish sealing them.'),
-      );
+      const oldSeal = oldSealFiles(dir).length;
+      if (plain > 0) {
+        checks.push(warn("encryption", `on, but ${plain} file(s) are still plain text; plain memory files are not read`, 'If they are yours (a run of "stashpad encrypt" that stopped halfway), run "stashpad encrypt" again to seal them. If not, delete them.'));
+      } else if (oldSeal > 0 || encryptionOf(dir).envelope !== 2) {
+        checks.push(warn("encryption", `on; every data file is sealed, but ${oldSeal} memory file(s) use the older seal that is not bound to the place of the file`, 'Run "stashpad migrate": it seals them again, so a sealed file that is moved or copied to another place is refused (docs/ENCRYPTION.md).'));
+      } else {
+        checks.push(ok("encryption", "on; every data file is sealed, and memory files are bound to their place"));
+      }
     } catch (error) {
       checks.push(fail("encryption", error.message, "Set STASHPAD_PASSPHRASE or STASHPAD_KEY_FILE to the passphrase used for this store."));
       return checks;
@@ -112,12 +117,25 @@ function checkStore(dir) {
   if (links.length > 0) {
     checks.push(warn("links", `${links.length} memory file(s) are links and are skipped: ${links.slice(0, 3).join(", ")}`, "Replace each link with a real file, or delete it."));
   }
-  let files;
-  try {
-    files = names.filter((name) => !links.includes(name)).map((name) => ({ name, text: readData(dir, join(dir, name)) }));
-  } catch (error) {
-    checks.push(fail("memories", `the memory files cannot be opened: ${error.message}`, 'Check the passphrase, or run "stashpad migrate" if the marker was damaged.'));
-    return checks;
+  // Each file on its own: one that cannot be opened is named, and the others are still checked.
+  const files = [];
+  const unreadable = [];
+  const access = storeAccess(dir);
+  for (const name of names.filter((n) => !links.includes(n))) {
+    try {
+      files.push({ name, text: readMemoryData(dir, join(dir, name), access) });
+    } catch (error) {
+      unreadable.push({ name, reason: error.message });
+    }
+  }
+  if (unreadable.length > 0) {
+    checks.push(
+      fail(
+        "unreadable",
+        `${unreadable.length} memory file(s) cannot be read and are skipped: ${unreadable.slice(0, 5).map((u) => u.name).join(", ")}. First one: ${unreadable[0].reason}`,
+        'Restore each file from a snapshot ("stashpad snapshots", "stashpad restore"), or move it out of the store. The other memories keep working.',
+      ),
+    );
   }
   const problems = validateDocuments(files);
   checks.push(
@@ -125,6 +143,22 @@ function checkStore(dir) {
       ? ok("memories", `${files.length} memory files, all valid`)
       : fail("memories", `${problems.length} problem(s), for example ${problems[0].file}: ${problems[0].message}`, "Invalid files are skipped by search. Fix or restore them; see docs/FORMAT.md."),
   );
+  try {
+    const { skipped } = listPending(dir);
+    if (skipped.length > 0) {
+      checks.push(warn("waiting files", `${skipped.length} file(s) in pending/ cannot be read and are not shown in review: ${skipped.slice(0, 5).map((f) => f.file).join(", ")}. First one: ${skipped[0].reason}`, 'Reject each one ("stashpad reject <id>") or move it out of pending/.'));
+    }
+  } catch (error) {
+    checks.push(warn("waiting files", `pending/ cannot be read: ${error.message}`, "Check the folder permissions."));
+  }
+  try {
+    const { entries, unreadable: badLines } = readAuditLog(dir);
+    if (badLines > 0) {
+      checks.push(warn("audit log", `${badLines} line(s) of audit.jsonl cannot be read (cut short by a crash, or damaged); the other ${entries.length} are used`, "Nothing is lost by leaving them. To tidy up, compare audit.jsonl with the copy in a snapshot."));
+    }
+  } catch (error) {
+    checks.push(warn("audit log", `audit.jsonl cannot be read: ${error.message}`, "Check the file permissions."));
+  }
 
   const pending = join(dir, "pending");
   const waiting = existsSync(pending) ? readdirSync(pending).length : 0;
@@ -154,6 +188,16 @@ function checkStore(dir) {
     } catch (error) {
       checks.push(warn("anchors", error.message, "Fix anchors.json or restore it from a snapshot. Recall works without it."));
     }
+  }
+  // Damage a git merge can leave, and links that point at a memory that is not there.
+  checks.push(...syncFindings(dir));
+  try {
+    const dangling = danglingLinks(dir);
+    if (dangling.length > 0) {
+      checks.push(warn("dangling links", `${dangling.length} link(s) point to a memory that is not in the store, for example ${dangling[0].from} -> ${dangling[0].to} (${dangling[0].type})`, 'See them with "stashpad links". Remove a stored one with "stashpad unlink <from> <to>"; a [[id]] in a text stays until that memory is replaced.'));
+    }
+  } catch {
+    // unreadable memories are reported above
   }
   checks.push(ok("snapshots", `${listSnapshots(dir).length} snapshot(s)`));
   if (isInsideInstall(dir)) {
@@ -213,7 +257,7 @@ export function findHookWiring({ cwd = process.cwd(), home = homedir() } = {}) {
   ];
   for (const [path, label] of files) {
     const text = readSmall(path);
-    if (text && /stashpad[^"\n]*\bhook\s+(?:session-start|prompt|pre-compact|session-end)\b/.test(text)) found.push(`hooks in ${label}`);
+    if (text && /stashpad[^"\n]*\bhook\s+(?:session-start|prompt|pre-compact|session-end|pre-tool|post-tool)\b/.test(text)) found.push(`hooks in ${label}`);
   }
   return [...new Set(found)];
 }

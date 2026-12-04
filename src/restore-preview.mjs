@@ -63,7 +63,7 @@ function compareRecords(dir, now, after) {
 // Files at the top of the store that a restore also puts back, besides memories and pins (file anchors,
 // synonyms, feedback). Compared by opened content, like waiting writes. A file that is missing on one side
 // counts as different from one that is there.
-const SIDECARS = ["anchors.json", "synonyms.json", "feedback.jsonl"];
+const SIDECARS = ["anchors.json", "synonyms.json", "feedback.jsonl", "links.json"];
 
 function readSidecar(dir, folder, name) {
   const path = join(folder, name);

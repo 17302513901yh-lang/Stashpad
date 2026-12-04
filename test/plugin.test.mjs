@@ -19,7 +19,7 @@ test("plugin files are valid and agree with the package version", () => {
   assert.equal(json(".claude-plugin/marketplace.json").plugins[0].name, "stashpad");
   assert.equal(json(".mcp.json").mcpServers.stashpad.args.at(-1), "mcp");
   const hooks = json("hooks/hooks.json").hooks;
-  assert.deepEqual(Object.keys(hooks).sort(), ["PreCompact", "SessionEnd", "SessionStart", "UserPromptSubmit"]);
+  assert.deepEqual(Object.keys(hooks).sort(), ["PostToolUse", "PreCompact", "PreToolUse", "SessionEnd", "SessionStart", "UserPromptSubmit"]);
   for (const list of Object.values(hooks)) assert.match(list[0].hooks[0].command, /stashpad\.mjs" hook /);
 });
 

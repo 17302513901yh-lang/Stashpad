@@ -720,7 +720,8 @@ test("restore without --yes rejects names the real run refuses (#127)", async ()
     const json = h();
     assert.equal(await run(["restore", bad, "--dir", dir, "--json"], json.io), 1, `${bad}: --json preview must exit 1`);
     assert.equal(json.out.length, 0, `${bad}: no dry-run JSON for a wrong name`);
-    assert.match(json.err.join("\n"), new RegExp(`"${bad.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}" is not a snapshot name`));
+    // With --json the error is one JSON object on stderr, with the same message.
+    assert.match(JSON.parse(json.err.at(-1)).error, new RegExp(`"${bad.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}" is not a snapshot name`));
   }
 
   // A well-formed name with no snapshot folder gets the other --yes message.

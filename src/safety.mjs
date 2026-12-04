@@ -1,7 +1,6 @@
 // Update safety for a store folder: a format marker, snapshots, restore, migration, and
 // protection against an older Stashpad writing into a newer store. No dependencies.
 import {
-  appendFileSync,
   copyFileSync,
   existsSync,
   lstatSync,
@@ -13,9 +12,11 @@ import {
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StoreError } from "./errors.mjs";
-import { writeAtomic } from "./fsx.mjs";
+import { appendLine, writeAtomic } from "./fsx.mjs";
 import { withStoreLock } from "./lock.mjs";
-import { MARKER_BACKUP, SEAL_PREFIX, encryptionOf, keyFor, readData, sealLine } from "./vault.mjs";
+import { MARKER_BACKUP, SEAL_PREFIX, encryptionOf, envelopeOf, isUsableEncryption, keyFor, readData, sealLine } from "./vault.mjs";
+// encrypt.mjs imports this module too; both only call each other's functions later, never while loading.
+import { bindStore, oldSealFiles } from "./encrypt.mjs";
 import { validateDocuments } from "./memory-format.mjs";
 import { STORE_FORMAT, VERSION } from "./version.mjs";
 
@@ -27,7 +28,7 @@ const SUBFOLDERS = ["pending", "rejected", "handoffs"];
 
 // Files in the top of a store that a snapshot keeps. Raw source copies in sources/ never change,
 // so snapshots leave them out.
-const isTopLevelData = (name) => name.endsWith(".md") || name === "audit.jsonl" || name === "feedback.jsonl" || name === "synonyms.json" || name === "pins.json" || name === "anchors.json" || name === MARKER;
+const isTopLevelData = (name) => name.endsWith(".md") || name === "audit.jsonl" || name === "feedback.jsonl" || name === "synonyms.json" || name === "pins.json" || name === "anchors.json" || name === "links.json" || name === MARKER;
 
 function isRegularFile(path) {
   return existsSync(path) && lstatSync(path).isFile();
@@ -35,7 +36,7 @@ function isRegularFile(path) {
 
 
 function appendAudit(dir, entry) {
-  appendFileSync(join(dir, "audit.jsonl"), `${sealLine(dir, JSON.stringify({ at: new Date().toISOString(), ...entry }))}\n`);
+  appendLine(join(dir, "audit.jsonl"), sealLine(dir, JSON.stringify({ at: new Date().toISOString(), ...entry })));
 }
 
 // The format number written in the store, or null when there is no marker (a store from before markers).
@@ -71,7 +72,7 @@ export function hasSealedFiles(dir) {
   if (existsSync(snaps)) for (const name of readdirSync(snaps)) roots.push(join(snaps, name));
   const sealedFile = (path) => {
     try {
-      return isRegularFile(path) && readFileSync(path).subarray(0, SEAL_PREFIX.length).toString("utf8") === SEAL_PREFIX;
+      return isRegularFile(path) && envelopeOf(readFileSync(path).subarray(0, SEAL_PREFIX.length)) !== 0;
     } catch {
       return false;
     }
@@ -97,7 +98,8 @@ export function hasSealedFiles(dir) {
 export function markerRescue(dir) {
   const current = join(dir, MARKER);
   const sealed = hasSealedFiles(dir);
-  const usable = (data) => data !== null && (Boolean(data.encryption) || !sealed);
+  // Encryption settings that are damaged are as good as missing: a copy with good ones is looked for.
+  const usable = (data) => data !== null && (data.encryption === undefined || data.encryption === null ? !sealed : isUsableEncryption(data.encryption));
   if (usable(readJson(current))) return null;
   const backup = readJson(join(dir, MARKER_BACKUP));
   if (usable(backup)) return { from: MARKER_BACKUP, data: backup };
@@ -262,6 +264,11 @@ function migrateStoreUnlocked(dir, { dryRun = false, now = new Date() } = {}) {
       "this store holds sealed files, but its marker and every copy of it are missing or broken. Without the marker the memories cannot be opened. Look for .stashpad-store.json in a backup of this folder.",
     );
   }
+  if (encryptionOf(dir) !== null && !isUsableEncryption(encryptionOf(dir))) {
+    throw new StoreError(
+      `the encryption settings in ${MARKER} are damaged, and its backup and the snapshots hold no good copy. Without them the sealed files cannot be opened. Look for ${MARKER} in a backup of this folder.`,
+    );
+  }
   const from = readStoreFormat(dir) ?? 0;
   if (from > STORE_FORMAT) {
     throw new StoreError(`this store uses format ${from}, newer than this Stashpad (${VERSION}). Update Stashpad first.`);
@@ -274,12 +281,27 @@ function migrateStoreUnlocked(dir, { dryRun = false, now = new Date() } = {}) {
 
   const steps = [];
   if (from < 1) steps.push("record store format 1 in .stashpad-store.json (memory files are not changed)");
+  // An encrypted store from before sealed files were bound to their place: seal them again.
+  const enc = encryptionOf(dir);
+  const oldSeals = enc === null ? 0 : oldSealFiles(dir).length;
+  const bind = enc !== null && (oldSeals > 0 || enc.envelope !== 2);
+  if (bind) {
+    steps.push(
+      `seal ${oldSeals} memory file(s) again so each is bound to its place, and from then on refuse memory files that are not (see docs/ENCRYPTION.md)`,
+    );
+  }
   const result = { from, to: STORE_FORMAT, steps, problems, dry_run: dryRun, snapshot: null };
   if (steps.length === 0 || dryRun) return result;
 
   result.snapshot = createSnapshot(dir, "before-migrate", now).name;
-  writeMarker(dir, STORE_FORMAT);
-  appendAudit(dir, { action: "migrated", id: `format-${from}-to-${STORE_FORMAT}`, reason: `snapshot ${result.snapshot}` });
+  if (from < 1) {
+    writeMarker(dir, STORE_FORMAT);
+    appendAudit(dir, { action: "migrated", id: `format-${from}-to-${STORE_FORMAT}`, reason: `snapshot ${result.snapshot}` });
+  }
+  if (bind) {
+    const done = bindStore(dir);
+    appendAudit(dir, { action: "resealed", id: "store", reason: `${done.files} memory file(s) bound to their place; snapshot ${result.snapshot}` });
+  }
   return result;
 }
 

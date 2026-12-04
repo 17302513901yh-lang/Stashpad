@@ -119,7 +119,7 @@ test("a run that stopped halfway is finished by running encrypt again", () => {
   decryptStore(dir);
   encryptStore(dir);
   const plainCopy = readFileSync(join(dir, ".snapshots", listSnapshots(dir)[0], "plan.md"), "utf8");
-  assert.ok(plainCopy.startsWith("STASHPAD-SEALED-1:"));
+  assert.ok(plainCopy.startsWith("STASHPAD-SEALED-2:"));
   writeFileSync(join(dir, "loose.md"), readMemory(dir, "plan").text.replace("id: plan", "id: loose"));
   assert.equal(runDoctor(dir).checks.find((c) => c.name === "encryption").status, "warn");
   const again = encryptStore(dir);

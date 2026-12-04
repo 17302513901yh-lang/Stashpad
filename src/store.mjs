@@ -5,13 +5,11 @@
 //   rejected/    pending writes a person rejected, kept for review
 //   audit.jsonl  one line per change: saved, queued, accepted, rejected
 import {
-  appendFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   rmSync,
-  writeFileSync,
 } from "node:fs";
 import { basename, join } from "node:path";
 import { createHash } from "node:crypto";
@@ -25,21 +23,24 @@ import {
   isValidId,
   isReservedWindowsId,
   parseMemory,
+  renderScalar,
   validateMemory,
 } from "./memory-format.mjs";
-import { bm25Rank, keyTerms } from "./search.mjs";
+import { bm25Rank, contentTerms as keyTerms } from "./search.mjs";
 import { synonymMapFor } from "./synonyms.mjs";
 import { applyTemporalInvalidation } from "../third_party/graphiti/temporal.mjs";
-import { MAX_TEXT_CHARS, MAX_WAITING, findHiddenCharacters, findInstructionLikeText, findSecrets } from "./security.mjs";
+import { MAX_REASON_CHARS, MAX_REF_CHARS, MAX_TEXT_CHARS, MAX_WAITING, capText, findHiddenCharacters, findInstructionLikeText, findSecrets } from "./security.mjs";
 import { lstatSync } from "node:fs";
 
 import { StoreError } from "./errors.mjs";
-import { moveFile, writeAtomic } from "./fsx.mjs";
+import { appendLine, moveFile, writeAtomic, writeNew } from "./fsx.mjs";
 import { withStoreLock } from "./lock.mjs";
-import { keyFor, openLine, readData, sealFor, sealLine } from "./vault.mjs";
+import { keyFor, openLine, readMemoryData, sealAt, sealLine, storeAccess } from "./vault.mjs";
 import { gateReason, relatedTo, similarity } from "./gate.mjs";
 import { autoSnapshot, prepareForWrite } from "./safety.mjs";
 import { settleRequested } from "./anchors.mjs";
+import { auditAuthor } from "./author.mjs";
+import { PRIVATE_REFUSAL, hasPrivate } from "./private.mjs";
 
 export { StoreError };
 
@@ -86,11 +87,11 @@ export function filePath(dir, id) {
   return join(dir, `${id}.md`);
 }
 
-function renderMemory(meta, body) {
+export function renderMemory(meta, body) {
   const lines = ["---"];
   for (const key of REQUIRED_KEYS) {
     const value = meta[key];
-    lines.push(`${key}: ${value === null ? "null" : value}`);
+    lines.push(`${key}: ${renderScalar(value)}`);
   }
   lines.push("---", body, "");
   return lines.join("\n");
@@ -98,16 +99,35 @@ function renderMemory(meta, body) {
 
 function appendAudit(dir, entry) {
   mkdirSync(dir, { recursive: true });
-  appendFileSync(join(dir, AUDIT), `${sealLine(dir, JSON.stringify({ at: new Date().toISOString(), ...entry }))}\n`);
+  appendLine(join(dir, AUDIT), sealLine(dir, JSON.stringify({ at: new Date().toISOString(), ...auditAuthor(dir), ...entry })));
+}
+
+// Every audit entry that can be read, oldest first, and how many lines could not be read (cut
+// short by a crash, or damaged). A bad line never hides the good ones.
+export function readAuditLog(dir) {
+  const path = join(dir, AUDIT);
+  const entries = [];
+  let unreadable = 0;
+  if (!existsSync(path)) return { entries, unreadable };
+  keyFor(dir); // a missing or wrong passphrase is not a damaged line
+  for (const line of readFileSync(path, "utf8").split("\n")) {
+    if (line.trim() === "") continue;
+    try {
+      const entry = JSON.parse(openLine(dir, line));
+      if (typeof entry !== "object" || entry === null || Array.isArray(entry)) throw new Error("not an object");
+      entries.push(entry);
+    } catch {
+      unreadable += 1;
+    }
+  }
+  return { entries, unreadable };
 }
 
 // Last `limit` audit entries, oldest first. When filtering by memory id, keep
 // its own entries, its ending request, and entries that target it (for merges).
+// Lines that cannot be read are left out; readAuditLog and "stashpad doctor" count them.
 export function readAudit(dir, limit = 50, id) {
-  const path = join(dir, AUDIT);
-  if (!existsSync(path)) return [];
-  const lines = readData(dir, path).split("\n").filter((line) => line.trim() !== "");
-  const entries = lines.map((line) => JSON.parse(openLine(dir, line)));
+  const { entries } = readAuditLog(dir);
   const matching = id === undefined
     ? entries
     : entries.filter((entry) => entry.id === id || entry.id === `forget-${id}` || entry.target === id);
@@ -127,6 +147,11 @@ function buildMemory(input, today) {
   if (id.startsWith("forget-")) {
     throw new StoreError(`invalid id "${id}". The prefix "forget-" is reserved for ending requests. Pick another id.`);
   }
+  if (typeof sourceRef !== "string") {
+    throw new StoreError("not saved: source-ref is needed, one line that says where the claim comes from.");
+  }
+  // Length limits come first: no scanner reads a text that is refused for its size anyway.
+  capText(sourceRef, MAX_REF_CHARS, "not saved: source-ref", (message) => new StoreError(message));
   if (/[\r\n]/.test(sourceRef)) {
     throw new StoreError("source-ref must be one line of text");
   }
@@ -141,6 +166,7 @@ function buildMemory(input, today) {
   if (findHiddenCharacters(`${text}\n${sourceRef}`).length > 0) {
     throw new StoreError("not saved: the text holds invisible characters (zero-width or direction controls). Remove them.");
   }
+  if (hasPrivate(`${text}\n${sourceRef}`)) throw new StoreError(PRIVATE_REFUSAL);
   const secrets = findSecrets(`${text}\n${sourceRef}`);
   if (secrets.length > 0) {
     throw new StoreError(
@@ -208,12 +234,12 @@ function commitMemory(dir, meta, body) {
   }
   // Ending the old memory edits a file in place, so take the daily snapshot first.
   if (old !== null) autoSnapshot(dir);
-  writeFileSync(path, sealFor(dir, renderMemory(meta, body)), { flag: "wx" });
+  writeNew(path, sealAt(dir, path, renderMemory(meta, body)));
 
   if (old !== null) {
     try {
       const ended = { ...old.meta, valid_to: meta.valid_from, superseded_by: id };
-      writeAtomic(filePath(dir, supersedes), sealFor(dir, renderMemory(ended, old.body)));
+      writeAtomic(filePath(dir, supersedes), sealAt(dir, filePath(dir, supersedes), renderMemory(ended, old.body)));
     } catch (error) {
       rmSync(path, { force: true });
       throw error;
@@ -231,70 +257,104 @@ function commitMemory(dir, meta, body) {
   return path;
 }
 
-// Bodies of current memories and waiting writes, for the duplicate check.
-function comparableBodies(dir, pendingFolder, ownId) {
-  const today = todayIso();
-  const list = readAll(dir)
-    .entries.filter((entry) => isCurrent(entry.meta, today))
-    .map((entry) => ({ id: entry.id, body: entry.body }));
-  for (const name of readdirSync(pendingFolder)) {
+// Bodies of the waiting writes, for the duplicate check.
+function waitingBodies(dir) {
+  const folder = join(dir, PENDING);
+  const list = [];
+  if (!existsSync(folder)) return list;
+  const access = storeAccess(dir);
+  for (const name of readdirSync(folder)) {
     if (!name.endsWith(".md")) continue;
     try {
-      list.push({ id: name.slice(0, -3), body: parseMemory(readData(dir, join(pendingFolder, name))).body });
+      list.push({ id: name.slice(0, -3), body: parseMemory(readMemoryData(dir, join(folder, name), access)).body });
     } catch {
       // an unreadable waiting file is reported by review, not here
     }
   }
-  return list.filter((item) => item.id !== ownId);
+  return list;
 }
 
+// What a save compares a new memory with: the store's memories and the waiting writes. Read once
+// per save; an import reads it once for all its items and keeps it up to date as it goes.
+function saveContext(dir) {
+  return { entries: readAll(dir).entries, waiting: waitingBodies(dir) };
+}
+
+// Bodies of current memories and waiting writes, for the duplicate check.
+function comparableBodies(context, ownId) {
+  const today = todayIso();
+  // The entries themselves are passed on (only id and body are read), so their words are worked out once.
+  const list = context.entries.filter((entry) => isCurrent(entry.meta, today));
+  return [...list, ...context.waiting].filter((item) => item.id !== ownId);
+}
+
+export const QUEUE_FULL = `not queued: ${MAX_WAITING} writes are already waiting for review. Accept or reject some first ("stashpad review").`;
+
 // Writes a memory that an agent, tool or web page proposed. It waits in pending/.
-function queueForReview(dir, meta, body) {
+function queueForReview(dir, meta, body, context) {
   const { id } = meta;
   if (existsSync(filePath(dir, id))) {
     throw new StoreError(`memory "${id}" already exists. Pick a new id.`);
   }
   const folder = join(dir, PENDING);
   mkdirSync(folder, { recursive: true });
-  const refused = gateReason(body, comparableBodies(dir, folder, id));
+  // The memory this one replaces is not a rival copy: a correction often keeps most of its words.
+  const refused = gateReason(body, comparableBodies(context, id).filter((item) => item.id !== meta.supersedes));
   if (refused !== null) {
     appendAudit(dir, { action: "refused", id, source_type: meta.source_type, source_ref: meta.source_ref, reason: refused });
     throw new StoreError(`not queued: ${refused}`);
   }
-  if (readdirSync(folder).length >= MAX_WAITING) {
-    throw new StoreError(
-      `not queued: ${MAX_WAITING} writes are already waiting for review. Accept or reject some first ("stashpad review").`,
-    );
-  }
+  if (readdirSync(folder).length >= MAX_WAITING) throw new StoreError(QUEUE_FULL);
   const path = join(folder, `${id}.md`);
   assertSafeFile(path);
   if (existsSync(path)) {
     throw new StoreError(`"${id}" is already waiting for review. Accept or reject it first with "stashpad review".`);
   }
-  writeFileSync(path, sealFor(dir, renderMemory(meta, body)), { flag: "wx" });
+  writeNew(path, sealAt(dir, path, renderMemory(meta, body)));
+  context.waiting.push({ id, body });
   appendAudit(dir, { action: "queued", id, hash: contentHash(body), source_type: meta.source_type, source_ref: meta.source_ref });
   return path;
 }
 
 // User memories go straight into the store. Anything from an agent, tool or the web is queued.
-function saveMemoryUnlocked(dir, input, today = todayIso()) {
+function saveMemoryUnlocked(dir, input, today = todayIso(), shared = null) {
   const { meta, body } = buildMemory(input, today);
   prepareForWrite(dir);
+  const context = shared ?? saveContext(dir);
   // Current memories of the same kind that look related: the new one may replace one of them.
   const today2 = todayIso();
   const related =
     meta.supersedes === null
       ? relatedTo(
           body,
-          readAll(dir)
-            .entries.filter((e) => e.id !== meta.id && e.meta.kind === meta.kind && isCurrent(e.meta, today2))
-            .map((e) => ({ id: e.id, body: e.body })),
+          context.entries.filter((e) => e.id !== meta.id && e.meta.kind === meta.kind && isCurrent(e.meta, today2)),
         )
       : [];
   if (meta.source_type !== "user") {
-    return { status: "queued", path: queueForReview(dir, meta, body), maybe_replaces: related };
+    return { status: "queued", path: queueForReview(dir, meta, body, context), maybe_replaces: related };
   }
-  return { status: "saved", path: commitMemory(dir, meta, body), maybe_replaces: related };
+  const path = commitMemory(dir, meta, body);
+  // Only a shared context lives on after this save (an import), so only that one is kept up to date.
+  if (shared !== null) shared.entries = readAll(dir).entries;
+  return { status: "saved", path, maybe_replaces: related };
+}
+
+// Saves many memories while holding the lock once and reading the store once. Each item is checked
+// and written like a single save; one that is refused does not stop the others.
+// Returns one { input, result } or { input, error } per item, in order.
+function saveManyUnlocked(dir, inputs, today = todayIso()) {
+  let context = null;
+  return inputs.map((input) => {
+    try {
+      // Checked first, so a batch of refused items never has to read the store.
+      buildMemory(input, today);
+      context ??= saveContext(dir);
+      return { input, result: saveMemoryUnlocked(dir, input, today, context) };
+    } catch (error) {
+      if (!(error instanceof StoreError)) throw error;
+      return { input, error };
+    }
+  });
 }
 
 // Path of a waiting write. A memory is <id>.md, an ending request is forget-<id>.json.
@@ -324,6 +384,12 @@ function queueForgetUnlocked(dir, target, reason, sourceRef = "agent request", s
   if (targetMeta.valid_from > todayIso()) {
     throw new StoreError(`"${target}" has not started yet (it starts ${targetMeta.valid_from}), so there is nothing to end yet.`);
   }
+  if (typeof reason !== "string" || reason.trim() === "") {
+    throw new StoreError("not requested: a reason is needed, one line that says why the memory should end.");
+  }
+  const tooLong = (message) => new StoreError(message);
+  capText(reason, MAX_REASON_CHARS, "not requested: the reason", tooLong);
+  capText(sourceRef, MAX_REF_CHARS, "not requested: source-ref", tooLong);
   const secrets = findSecrets(`${reason}\n${sourceRef}`);
   if (secrets.length > 0) {
     throw new StoreError(
@@ -340,20 +406,35 @@ function queueForgetUnlocked(dir, target, reason, sourceRef = "agent request", s
     throw new StoreError(`an ending request for "${target}" is already waiting for review.`);
   }
   const request = { action: "forget", target, reason, source_type: sourceType, source_ref: sourceRef };
-  writeFileSync(path, sealFor(dir, `${JSON.stringify(request, null, 2)}\n`), { flag: "wx" });
+  writeNew(path, sealAt(dir, path, `${JSON.stringify(request, null, 2)}\n`));
   appendAudit(dir, { action: "queued", id, source_type: sourceType, source_ref: sourceRef, reason });
   return path;
 }
 
+// An ending request from pending/. A file that is not a request (damaged, or put there by hand)
+// gives a clear error instead of a crash further on.
+function readForgetRequest(dir, path, access = storeAccess(dir)) {
+  let request;
+  try {
+    request = JSON.parse(readMemoryData(dir, path, access));
+  } catch (error) {
+    throw new StoreError(`cannot read this ending request: ${error instanceof StoreError ? error.message : "it is not valid JSON"}`);
+  }
+  if (typeof request !== "object" || request === null || typeof request.target !== "string" || !hasValidIdShape(request.target)) {
+    throw new StoreError("cannot read this ending request: it names no memory.");
+  }
+  return { ...request, reason: String(request.reason ?? ""), source_type: String(request.source_type ?? "agent"), source_ref: String(request.source_ref ?? "") };
+}
+
 function applyForget(dir, id, path) {
-  const request = JSON.parse(readData(dir, path));
+  const request = readForgetRequest(dir, path);
   const { text } = readMemory(dir, request.target);
   const { meta, body } = parseMemory(text);
   if (meta.valid_to !== null) {
     throw new StoreError(`"${request.target}" already ended on ${meta.valid_to}.`);
   }
   autoSnapshot(dir);
-  writeAtomic(filePath(dir, request.target), sealFor(dir, renderMemory({ ...meta, valid_to: todayIso() }, body)));
+  writeAtomic(filePath(dir, request.target), sealAt(dir, filePath(dir, request.target), renderMemory({ ...meta, valid_to: todayIso() }, body)));
   rmSync(path);
   appendAudit(dir, { action: "forgotten", id, target: request.target, reason: request.reason });
 }
@@ -387,7 +468,7 @@ function mergeMemoriesUnlocked(dir, keep, drop, today = todayIso()) {
   }
   autoSnapshot(dir);
   for (const { id, meta, body } of ended) {
-    writeAtomic(filePath(dir, id), sealFor(dir, renderMemory({ ...meta, valid_to: today }, body)));
+    writeAtomic(filePath(dir, id), sealAt(dir, filePath(dir, id), renderMemory({ ...meta, valid_to: today }, body)));
     appendAudit(dir, { action: "merged", id, target: keep, reason: `same as ${keep}` });
   }
   return { keep, ended: ended.map((e) => e.id) };
@@ -406,9 +487,14 @@ function confirmMemoryUnlocked(dir, id, today = todayIso()) {
   if (!isCurrent(meta, today)) {
     throw new StoreError(`"${id}" is not current, so it cannot be confirmed. Save a new memory instead.`);
   }
-  if (meta.last_confirmed_at === today) return { id, changed: false };
+  if (meta.last_confirmed_at === today) {
+    // The file already says today, but the audit line still records that a person confirmed it
+    // now: it settles a stale or wrong mark given since (verify.mjs).
+    appendAudit(dir, { action: "confirmed", id, hash: contentHash(body) });
+    return { id, changed: false };
+  }
   autoSnapshot(dir);
-  writeAtomic(filePath(dir, id), sealFor(dir, renderMemory({ ...meta, last_confirmed_at: today }, body)));
+  writeAtomic(filePath(dir, id), sealAt(dir, filePath(dir, id), renderMemory({ ...meta, last_confirmed_at: today }, body)));
   appendAudit(dir, { action: "confirmed", id, hash: contentHash(body) });
   return { id, changed: true };
 }
@@ -434,7 +520,7 @@ export function readEntries(dir) {
 export function readPending(dir, id) {
   const path = pendingPath(dir, id);
   if (path.endsWith(".json")) {
-    const request = JSON.parse(readData(dir, path));
+    const request = readForgetRequest(dir, path);
     return {
       id,
       kind: "forget",
@@ -449,7 +535,7 @@ export function readPending(dir, id) {
     };
   }
   assertSafeFile(path);
-  const text = readData(dir, path);
+  const text = readMemoryData(dir, path);
   const { meta, errors } = validateMemory(text, id);
   if (errors.length > 0) throw new StoreError(`"${id}" has a problem: ${errors[0]}`);
   const { body } = parseMemory(text);
@@ -461,24 +547,24 @@ export function readPending(dir, id) {
     valid_from: meta.valid_from,
     supersedes: meta.supersedes,
     text: body,
-    conflicts: findConflicts(dir, meta, body),
+    conflicts: findConflicts(conflictCandidates(readAll(dir).entries), meta, body),
     flagged: findInstructionLikeText(body),
   };
 }
 
+function conflictCandidates(entries, today = todayIso()) {
+  return entries.filter((entry) => isCurrent(entry.meta, today)).map((entry) => ({ entry, terms: keyTerms(entry.body) }));
+}
+
 // Current memories of the same kind that share at least two meaningful words with this one.
 // Each is marked with whether accepting this memory would end it (same rule as the Graphiti port).
-function findConflicts(dir, meta, body) {
-  const today = todayIso();
+// `current` comes from conflictCandidates: the store is read once, and each memory's words are
+// worked out once, however many waiting writes are compared with it.
+function findConflicts(current, meta, body) {
   const mine = new Set(keyTerms(body));
-  const { entries } = readAll(dir);
-  const candidates = entries.filter(
-    (entry) =>
-      entry.id !== meta.id &&
-      isCurrent(entry.meta, today) &&
-      entry.meta.kind === meta.kind &&
-      keyTerms(entry.body).filter((term) => mine.has(term)).length >= 2,
-  );
+  const candidates = current
+    .filter(({ entry, terms }) => entry.id !== meta.id && entry.meta.kind === meta.kind && terms.filter((term) => mine.has(term)).length >= 2)
+    .map(({ entry }) => entry);
   if (candidates.length === 0) return [];
 
   const copies = candidates.map((entry) => ({
@@ -498,6 +584,9 @@ export function listPending(dir) {
   const skipped = [];
   const folder = join(dir, PENDING);
   if (!existsSync(folder)) return { rows, skipped };
+  const access = storeAccess(dir);
+  // The store is read once, and only when there is a waiting memory to compare it with.
+  let current = null;
 
   for (const name of readdirSync(folder).filter((n) => n.endsWith(".md")).sort()) {
     const id = name.slice(0, -".md".length);
@@ -505,7 +594,13 @@ export function listPending(dir) {
       skipped.push({ file: name, reason: "symbolic link: not read" });
       continue;
     }
-    const text = readData(dir, join(folder, name));
+    let text;
+    try {
+      text = readMemoryData(dir, join(folder, name), access);
+    } catch (error) {
+      skipped.push({ file: name, reason: unreadableReason(error) });
+      continue;
+    }
     const { meta, errors } = validateMemory(text, id);
     if (errors.length > 0) {
       skipped.push({ file: name, reason: errors[0] });
@@ -520,12 +615,13 @@ export function listPending(dir) {
       supersedes: meta.supersedes,
       summary: body.split("\n")[0],
       flagged: findInstructionLikeText(body),
-      conflicts: findConflicts(dir, meta, body),
+      conflicts: findConflicts((current ??= conflictCandidates(readAll(dir).entries)), meta, body),
     });
   }
   for (const name of readdirSync(folder).filter((n) => n.startsWith("forget-") && n.endsWith(".json")).sort()) {
     try {
-      const request = JSON.parse(readData(dir, join(folder, name)));
+      if (isSymlink(join(folder, name))) throw new StoreError("symbolic link: not read");
+      const request = readForgetRequest(dir, join(folder, name), access);
       rows.push({
         id: name.slice(0, -".json".length),
         kind: "forget",
@@ -536,8 +632,8 @@ export function listPending(dir) {
         flagged: findInstructionLikeText(request.reason),
         conflicts: [],
       });
-    } catch {
-      skipped.push({ file: name, reason: "cannot read this ending request" });
+    } catch (error) {
+      skipped.push({ file: name, reason: error instanceof StoreError ? error.message : "cannot read this ending request" });
     }
   }
   return { rows, skipped };
@@ -552,7 +648,7 @@ function acceptPendingUnlocked(dir, id) {
     return path;
   }
   assertSafeFile(path);
-  const text = readData(dir, path);
+  const text = readMemoryData(dir, path);
   const { meta, errors } = validateMemory(text, id);
   if (errors.length > 0) {
     throw new StoreError(`"${id}" cannot be accepted, fix it first:\n- ${errors.join("\n- ")}`);
@@ -566,9 +662,32 @@ function acceptPendingUnlocked(dir, id) {
   return written;
 }
 
+// In an encrypted store a sealed file is bound to its place, so it is opened and sealed again for
+// rejected/. A file that cannot be opened (damaged, or not written by Stashpad) is moved as it is:
+// rejecting is how a person gets it out of the queue.
+function moveToRejected(dir, from, to) {
+  assertSafeFile(from);
+  const key = keyFor(dir);
+  if (key !== null) {
+    let text = null;
+    try {
+      text = readMemoryData(dir, from);
+    } catch {
+      text = null;
+    }
+    if (text !== null) {
+      writeAtomic(to, sealAt(dir, to, text, key));
+      rmSync(from);
+      return;
+    }
+  }
+  moveFile(from, to);
+}
+
 // Moves a waiting write to rejected/. It never reaches the store, and the reason is logged.
 function rejectPendingUnlocked(dir, id, reason = null) {
   const from = pendingPath(dir, id);
+  if (reason !== null) capText(reason, MAX_REASON_CHARS, "not rejected: the reason", (message) => new StoreError(message));
   if (reason !== null && findSecrets(reason).length > 0) {
     throw new StoreError("not rejected: the reason looks like a secret. Remove it and try again.");
   }
@@ -576,7 +695,7 @@ function rejectPendingUnlocked(dir, id, reason = null) {
   const folder = join(dir, REJECTED);
   mkdirSync(folder, { recursive: true });
   const to = uniquePath(folder, basename(from));
-  moveFile(from, to);
+  moveToRejected(dir, from, to);
   if (!id.startsWith("forget-")) settleRequested(dir, id, false);
   appendAudit(dir, { action: "rejected", id, reason });
   return to;
@@ -640,7 +759,13 @@ export function readMemory(dir, id) {
     );
   }
   assertSafeFile(path);
-  return { path, text: readData(dir, path) };
+  return { path, text: readMemoryData(dir, path) };
+}
+
+// Why one file could not be read, for the skipped list. Anything that is not a message for a
+// person (a file system error) keeps its code.
+function unreadableReason(error) {
+  return error instanceof StoreError ? error.message : `cannot be read (${error?.code ?? "unexpected error"})`;
 }
 
 // Reads every valid memory in the store folder. Files that break the format go to skipped.
@@ -649,6 +774,9 @@ function readAll(dir, env = process.env) {
   const skipped = [];
   if (!existsSync(dir)) return { entries, skipped };
 
+  // The passphrase is checked once, here: missing or wrong stops the whole read. After that a file
+  // that cannot be opened is one damaged file, and the rest of the store stays usable.
+  const access = storeAccess(dir, env);
   const names = readdirSync(dir).filter((name) => name.endsWith(".md")).sort();
   for (const name of names) {
     const id = name.slice(0, -".md".length);
@@ -656,7 +784,13 @@ function readAll(dir, env = process.env) {
       skipped.push({ file: name, reason: "symbolic link: not read" });
       continue;
     }
-    const text = readData(dir, join(dir, name), env);
+    let text;
+    try {
+      text = readMemoryData(dir, join(dir, name), access);
+    } catch (error) {
+      skipped.push({ file: name, reason: unreadableReason(error) });
+      continue;
+    }
     const { errors } = validateMemory(text, id);
     if (errors.length > 0) {
       skipped.push({ file: name, reason: errors[0] });
@@ -722,16 +856,9 @@ function filterEntries(entries, { includeEnded = false, today = todayIso(), kind
 // Ranks memories against the query. total is how many memories were searched.
 export function searchMemories(dir, query, options = {}) {
   const { limit = 10, explain = false } = options;
-  const { entries, skipped } = readAll(dir);
-  const searched = filterEntries(entries, options);
-  const docs = searched.map((entry) => ({
-    id: entry.id,
-    text: `${entry.id.replace(/-/g, " ")} ${entry.body}`,
-  }));
+  const { searched, ranked, skipped } = searchEntries(dir, query, options);
   const byId = new Map(searched.map((entry) => [entry.id, entry]));
-
-  const ranked = bm25Rank(docs, query, { synonyms: synonymMapFor(dir) }).slice(0, limit);
-  const results = ranked.map((hit) => ({
+  const results = ranked.slice(0, limit).map((hit) => ({
     ...summarize(byId.get(hit.id)),
     score: Math.round(hit.score * 100) / 100,
     ...(explain ? { matched: hit.matched, source_type: byId.get(hit.id).meta.source_type } : {}),
@@ -740,7 +867,23 @@ export function searchMemories(dir, query, options = {}) {
 }
 
 // Public write functions: each runs while holding the store lock.
-export const saveMemory = (dir, ...args) => withStoreLock(dir, () => (keyFor(dir), saveMemoryUnlocked(dir, ...args)));
+export const saveMemory = (dir, input, today) => withStoreLock(dir, () => (keyFor(dir), saveMemoryUnlocked(dir, input, today)));
+export const saveMany = (dir, inputs, today) => withStoreLock(dir, () => (keyFor(dir), saveManyUnlocked(dir, inputs, today)));
+// The search before it is cut and summarized: the memories searched, what BM25 read of each and the
+// whole ranking. rank.mjs builds snippets, the use prior and the fuzzy fallback on it.
+export function searchEntries(dir, query, options = {}) {
+  const { entries, skipped } = readAll(dir);
+  const searched = filterEntries(entries, options);
+  const docs = searched.map((entry) => ({
+    id: entry.id,
+    text: `${entry.id.replace(/-/g, " ")} ${entry.body}`,
+  }));
+  const synonyms = synonymMapFor(dir);
+  return { searched, docs, synonyms, ranked: bm25Rank(docs, query, { synonyms }), skipped, entries };
+}
+
+export const summarizeEntry = summarize;
+
 export const queueForget = (dir, ...args) => withStoreLock(dir, () => (keyFor(dir), queueForgetUnlocked(dir, ...args)));
 export const acceptPending = (dir, ...args) => withStoreLock(dir, () => (keyFor(dir), acceptPendingUnlocked(dir, ...args)));
 export const confirmMemory = (dir, ...args) => withStoreLock(dir, () => (keyFor(dir), confirmMemoryUnlocked(dir, ...args)));

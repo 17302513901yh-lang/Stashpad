@@ -19,6 +19,16 @@ export function normalizeForScan(text) {
 
 // Limits keep one bad save from flooding the store or a model's context.
 export const MAX_TEXT_CHARS = 4000;
+// Short free-text fields: where a claim comes from, why a memory should end or was rejected.
+export const MAX_REF_CHARS = 500;
+export const MAX_REASON_CHARS = 1000;
+
+// Refuses a free-text field that is too long, before any scanner reads it. Returns the text.
+export function capText(value, limit, name, makeError = (message) => new Error(message)) {
+  const text = String(value);
+  if (text.length > limit) throw makeError(`${name} is ${text.length} characters; the limit is ${limit}. Make it shorter.`);
+  return text;
+}
 export const MAX_WAITING = 200;
 
 // Patterns that look like real credentials. Kept deliberately narrow to limit false positives; each
@@ -46,7 +56,7 @@ const SECRET_PATTERNS = [
   { name: "Slack token", pattern: /\bxox[abprs]-[A-Za-z0-9-]{10,}/ },
   { name: "Slack webhook URL", pattern: /\bhttps:\/\/hooks\.slack\.com\/services\/T[A-Z0-9]+\/B[A-Z0-9]+\/[A-Za-z0-9]{16,}/ },
   { name: "Discord webhook URL", pattern: /\bhttps:\/\/(?:canary\.|ptb\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[A-Za-z0-9_-]{30,}/ },
-  { name: "JWT", pattern: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}/ },
+  { name: "JWT", pattern: /\beyJ[A-Za-z0-9_-]{8,2048}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}/ },
   { name: "Bearer token", pattern: /(?<keep>\bBearer\s+)[A-Za-z0-9._~+/=-]{16,}/i },
   {
     name: "connection string with a password",
@@ -56,7 +66,7 @@ const SECRET_PATTERNS = [
     // A password given on a command line: --password=x / --password x, mysql -px, curl -u user:password.
     // A value that starts with $ or < is a reference or a placeholder, not the secret itself.
     name: "password on a command line",
-    pattern: new RegExp(`(?<keep>--password[= ]+["']?|\\b(?:mysql|mysqldump|mysqladmin|mariadb)\\b[^\\n]*?\\s-p|\\bcurl\\b[^\\n]*?\\s(?:-u|--user)\\s+[^\\s:]+:)${R}(?![$<])[^\\s"']{4,}`, "i"),
+    pattern: new RegExp(`(?<keep>--password[= ]+["']?|\\b(?:mysql|mysqldump|mysqladmin|mariadb)\\b[^\\n]{0,300}?\\s-p|\\bcurl\\b[^\\n]{0,300}?\\s(?:-u|--user)\\s{1,20}[^\\s:]{1,200}:)${R}(?![$<])[^\\s"']{4,}`, "i"),
   },
   {
     // "my password is X" in prose, but not "the password is required".
@@ -65,9 +75,11 @@ const SECRET_PATTERNS = [
   },
   {
     // Names may have prefixes and suffixes joined by _ or -, such as DB_PASSWORD or aws_secret_access_key.
+    // The match starts at the word itself (a prefix such as DB_ stays in front of it, untouched), and
+    // every repeat has an upper bound, so a long run such as "a_a_a_..." is scanned in linear time.
     name: "password, secret, token or key assignment",
     pattern: new RegExp(
-      `(?<keep>(?<![A-Za-z])(?:[A-Za-z0-9]+[_-])*(?:password|passwd|secret|api[_-]?key|apikey|access[_-]?key|access[_-]?token|token)[A-Za-z0-9_-]*\\s*[:=]\\s*["']?)${R}[^\\s"']{6,}`,
+      `(?<keep>(?<![A-Za-z])(?:password|passwd|secret|api[_-]?key|apikey|access[_-]?key|access[_-]?token|token)[A-Za-z0-9_-]{0,80}\\s{0,20}[:=]\\s{0,20}["']?)${R}[^\\s"']{6,}`,
       "i",
     ),
   },

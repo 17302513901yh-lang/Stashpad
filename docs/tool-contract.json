@@ -7,25 +7,32 @@
       ],
       "arguments": [
         "as_of",
+        "cursor",
+        "explain",
         "kind",
         "limit",
+        "max_chars",
         "query"
       ]
     },
     {
       "name": "stashpad_get",
-      "required": [
-        "id"
-      ],
+      "required": [],
       "arguments": [
-        "id"
+        "depth",
+        "id",
+        "ids",
+        "verify"
       ]
     },
     {
       "name": "stashpad_recent",
       "required": [],
       "arguments": [
-        "limit"
+        "cursor",
+        "limit",
+        "stats",
+        "verify"
       ]
     },
     {
@@ -53,6 +60,7 @@
         "name"
       ],
       "arguments": [
+        "depth",
         "name"
       ]
     },
@@ -90,7 +98,19 @@
         "note",
         "signal"
       ]
+    },
+    {
+      "name": "stashpad_timeline",
+      "required": [],
+      "arguments": [
+        "around",
+        "cursor",
+        "days",
+        "limit",
+        "since",
+        "until"
+      ]
     }
   ],
-  "hash": "ebaa561ab2f9f0cb4cd0c3f630d2c3e475e0b68e44f70634065a8490e430f8a7"
+  "hash": "f160a509d3da8364f3230af70140f399150e5886867577b605957e5f33c65137"
 }

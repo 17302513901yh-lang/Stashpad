@@ -17,7 +17,7 @@ All fields are required. Use `null` where a field has no value.
 | `supersedes` | Id of the memory this one replaces, or `null` |
 | `superseded_by` | Id of the memory that replaced this one, or `null` |
 | `source_type` | `user`, `agent`, `tool` or `web` |
-| `source_ref` | Short plain-text description of where it came from |
+| `source_ref` | Short plain-text description of where it came from: one line, at most 500 characters |
 | `trust` | Derived from `source_type` (see below). Never chosen by the writer. |
 | `last_confirmed_at` | Last date a person confirmed the memory, `YYYY-MM-DD` |
 
@@ -38,6 +38,10 @@ Nothing an agent or a web page writes can claim to be user-stated.
 - The body is plain Markdown text, written so a person can read it.
 - Frontmatter is deliberately tiny: one scalar per line, no lists, no
   multi-line values. Quotes are optional. This keeps diffs small and readable.
+- One pair of double quotes around a value is not part of the value: `source_ref: "a chat"` and
+  `source_ref: a chat` mean the same. A value that itself starts and ends with a double quote, or is the
+  word `null`, is written with one more pair (`source_ref: ""Design review""`), so it reads back exactly.
+- A byte order mark at the start of the file (some editors add one) is ignored.
 - Dates are real calendar dates in `YYYY-MM-DD`.
 
 ## Decisions: the choice, why, and what lost
@@ -102,6 +106,62 @@ changed. The memory file does not change: anchors live next to the memories in `
   and `.git` are refused; the real path (links resolved) must stay inside the project; only regular files up to 5 MB
   and folders are read. No git command is run. The file is sealed when the store is encrypted and is part of
   snapshots.
+
+## Links between memories (links.json)
+
+Two memories can be linked, and a read can bring the linked ones along. The memory file does not change. There are
+two kinds of link:
+
+- **A mention.** `[[id]]` (or `[[id|label]]`) in a memory's text links it to that memory, with the type `mentions`.
+  It is read from the text each time, so nothing is stored for it. This is how an agent links: it writes `[[id]]`
+  in the memory it proposes, and the link exists once a person accepts that memory.
+- **A stored link**, with a type, written by a person from the command line into `links.json`:
+
+```json
+{
+  "links": [
+    {"from":"api-rate-limit","to":"db-choice","type":"depends-on","created_at":"2026-12-04"}
+  ]
+}
+```
+
+One link per line, sorted, so two people adding links on two branches merge without a conflict. A type is one
+lowercase word with digits or hyphens (`relates-to` by default; `depends-on`, `contradicts`, `example-of`, whatever
+fits). At most 5000 links per store and 50 per memory. When the store is encrypted the file is sealed.
+
+```bash
+stashpad link api-rate-limit db-choice --type depends-on
+stashpad unlink api-rate-limit db-choice          # either direction; --type removes only that type
+stashpad links                                    # every link, stored and mentioned
+stashpad links db-choice --depth 2                # its links, and the memories around it
+stashpad get db-choice --depth 1                  # the memory, and what is linked to it
+stashpad about Postgres --depth 1                 # the memories about it, and what they link to
+```
+
+Links are followed in both directions. `--depth N` (1 to 3; `depth` on `stashpad_get` and `stashpad_about`) returns
+the linked memories nearest first, at most 30, each with the link that led to it (`via`), its kind, its first line
+and whether it is still current. An ended memory is included and marked, so a link to a fact that no longer holds is
+visible. Without `--depth` nothing changes: no neighbours are read or returned.
+
+A link whose memory is not in the store is dangling. `stashpad doctor` counts them and `stashpad links` marks them
+`[missing: …]`; `stashpad unlink` removes a stored one even when its memory is gone.
+
+## Text that must not be stored: `<private>`
+
+Put `<private>` and `</private>` around text that must never end up in the store:
+
+```
+Fix the login bug <private>my test account is sam / hunter2</private> and add a test.
+```
+
+- A **handoff** (`stashpad handoff leave`, `stashpad_handoff`, and the automatic note the hooks write from the
+  session) drops the span before anything is stored. `--json` says how many were cut (`private_removed`).
+- **`save`** (and `decide`, `handover`, `stashpad_save`, `import`) refuses the whole text with a clear message. A
+  memory is kept exactly as written; cutting a piece out silently would change what it says, so you remove it.
+- The "remember that …" capture (docs/HOOKS.md) never sees private text.
+
+The tags match in any letter case. A `<private>` that is never closed hides everything after it. This is a marker
+for people, not a secret scanner: secrets are refused whether or not they are marked.
 
 ## Check a folder
 

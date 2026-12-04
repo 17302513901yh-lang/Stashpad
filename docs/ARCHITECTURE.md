@@ -5,7 +5,7 @@ Stashpad is a Node 20 package with no dependencies. One entry point (`bin/stashp
 ```mermaid
 graph LR
   bin["bin/stashpad.mjs"] --> cli["cli.mjs"]
-  cli --> mcp["mcp.mjs (8 tools, stdio)"]
+  cli --> mcp["mcp.mjs (9 tools, stdio)"]
   cli --> ui["ui.mjs (local review page)"]
   cli --> brief["brief.mjs"]
   cli --> doctor["doctor.mjs"]
@@ -17,8 +17,19 @@ graph LR
   cli --> misses["misses.mjs"]
   hooks --> recall
   hooks --> pins
-  recall --> search
   mcp --> misses
+  mcp --> extras["mcp-extras.mjs (resources, prompts)"]
+  mcp --> rank["rank.mjs (prior, snippets, fuzzy)"]
+  mcp --> timeline["timeline.mjs"]
+  cli --> rank
+  cli --> timeline
+  recall --> rank
+  rank --> store
+  hooks --> pathrecall["pathrecall.mjs"]
+  hooks --> verify["verify.mjs"]
+  rank --> verify
+  verify --> claims["claims.mjs"]
+  verify --> repofacts["repofacts.mjs"]
   mcp --> store["store.mjs"]
   ui --> store
   brief --> store
@@ -45,7 +56,7 @@ graph LR
 | `safety.mjs` | Store format marker, snapshots, restore, migrate, downgrade protection. |
 | `restore-preview.mjs` | Read-only comparison of a snapshot with the store, for `restore` without `--yes`. |
 | `vault.mjs`, `encrypt.mjs` | Optional encryption at rest: seal and open store files; convert a whole store. |
-| `lock.mjs` | One writer at a time per store, across processes; stale locks are broken. |
+| `lock.mjs` | One writer at a time per store, across processes. A lock is broken only when its process is gone; its age decides only for a lock written on another computer. |
 | `brief.mjs` | The short session brief and the `AGENTS.md` block. |
 | `doctor.mjs` | Setup and store checks with a fix per problem, plus a built-in round trip. |
 | `mcp.mjs`, `contract.mjs` | The agent tools and the frozen tool contract (`docs/tool-contract.json`). |
@@ -62,12 +73,28 @@ graph LR
 | `handoff.mjs`, `feedback.mjs` | Handoffs between sessions, read exactly once; feedback and lint on saved memories. |
 | `entities.mjs` | Things the memories talk about: names, tools, files — fixed rules, no model. |
 | `clientcheck.mjs` | `stashpad doctor --client`: starts the MCP server the way an agent app does and checks it answers. |
-| `fsx.mjs` | File writes that never leave a half-written file (temp file, then rename). |
+| `fsx.mjs` | File writes that never leave a half-written file (temp file, then rename; a new file is linked into place so it never replaces one), and log appends that start on a new line after a cut-short one. |
 | `errors.mjs`, `version.mjs` | Errors that carry a message meant for a person; the one place for version numbers. |
 | `decisions.mjs`, `anchors.mjs` | Decisions as memories with a fixed layout; file anchors: what a memory's files looked like when saved. |
-| `git.mjs` | The little Stashpad asks git: the branch, and which files are not committed. |
+| `git.mjs` | The little Stashpad asks git: the branch, which files are not committed, which files differ since a revision, and the earlier version of a file by its blob id (for `verify`). |
 | `sessions.mjs`, `shown.mjs` | Per-session hook state; what Stashpad already put in front of an agent. |
 | `setup.mjs`, `statusline.mjs` | The settings that connect an agent client; the one-line status bar for an agent app. |
+| `cli-more.mjs` | The commands added after 0.4 (`sync-check`, `link`, `links`, `stats`, the benchmark runner, backup and exports); `cli.mjs` dispatches to it. |
+| `links.mjs` | Typed links between memories (`links.json`), `[[id]]` mentions in a text, and the memories around one. |
+| `backup.mjs`, `vendor.mjs` | The lossless backup and its restore (`export --format full`, `import --restore`); export-only files for Obsidian, Claude Code and Cursor. |
+| `benchmark.mjs` | `stashpad eval --dataset`: retrieval recall@k and MRR on a benchmark file the person supplies. |
+| `synccheck.mjs`, `author.mjs` | `stashpad sync-check`: git merge settings, conflict markers, diverged ids; the optional author on audit lines. |
+| `remember.mjs`, `private.mjs` | "Remember that …" sentences proposed for review by the session hooks; `<private>` spans that are never stored. |
+| `mcp-http.mjs` | The same agent tools over HTTP on 127.0.0.1 with a bearer token (`stashpad mcp --http`). |
+| `stats.mjs` | `stashpad stats`: one digest of a store, built from what the other modules know. |
+| `rank.mjs`, `prior.mjs` | Search as the command line and the tools give it: BM25, then a small ranking prior from use (feedback, opened by id, last confirmed); pins are never lowered. |
+| `snippet.mjs`, `fuzzy.mjs` | The best-matching line per result and the character budget; the fallback for when the words find nothing (close spellings by edit distance and trigrams, plus words the store uses together). |
+| `stopwords.mjs` | English and Dutch function words (never key terms) and generic request words (count for a quarter in recall). |
+| `timeline.mjs`, `paging.mjs` | What happened, newest first, from the audit log, the handoffs and the supersede chains; cursors for the list-like tools. |
+| `mcp-extras.mjs` | MCP resources (`stashpad://brief`, `stashpad://handoff`, `stashpad://memory/<id>`), the prompts `recall` and `handover`, and the output schemas of the tools. |
+| `pathrecall.mjs` | The memories anchored to the file an agent is about to edit (the `pre-tool` hook). |
+| `verify.mjs` | Truth maintenance (`stashpad verify`, the `check` on every recalled memory, the `post-tool` hook): a verdict per memory with its evidence and a trust score, what a verdict does to search, and the proposals for the review queue. See [VERIFY.md](VERIFY.md). |
+| `claims.mjs`, `repofacts.mjs` | What a memory's text says that can be checked (paths, scripts, make targets, packages, versions, quoted names, "replaced X"), by fixed rules; what the repository's manifests and files say about the same things. |
 
 ## A store folder
 
@@ -84,6 +111,7 @@ graph LR
   synonyms.json         optional word groups for search
   pins.json             pinned memory ids (a person only)
   anchors.json          files each memory is about, with their hashes (docs/FORMAT.md)
+  links.json            typed links between memories (a person only; docs/FORMAT.md)
   .stashpad-store.json  format marker
   .sessions/            hook state per agent session (ids only, git-ignored, pruned after 7 days),
                         and shown.jsonl: which memory ids were shown to an agent, and how many characters
