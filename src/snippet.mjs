@@ -62,6 +62,9 @@ export function fitBudget(results, maxChars) {
       if (over <= 0) break;
       only[field] = clip(only[field], Math.max(20, only[field].length - over));
     }
+    // The line that explains a verdict (verify.mjs) is shortened last.
+    const over = size([only]) - maxChars;
+    if (over > 0 && typeof only.check?.why === "string") only.check = { ...only.check, why: clip(only.check.why, Math.max(20, only.check.why.length - over)) };
     kept[0] = only;
   }
   return { results: kept, omitted: results.length - kept.length };

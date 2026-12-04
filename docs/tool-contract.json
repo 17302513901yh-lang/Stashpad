@@ -21,7 +21,8 @@
       "arguments": [
         "depth",
         "id",
-        "ids"
+        "ids",
+        "verify"
       ]
     },
     {
@@ -30,7 +31,8 @@
       "arguments": [
         "cursor",
         "limit",
-        "stats"
+        "stats",
+        "verify"
       ]
     },
     {
@@ -110,5 +112,5 @@
       ]
     }
   ],
-  "hash": "b2a7dfee635a2e62838f5da705b58a85baa82400ac08cb0ed840f96a8d32a1a9"
+  "hash": "f160a509d3da8364f3230af70140f399150e5886867577b605957e5f33c65137"
 }

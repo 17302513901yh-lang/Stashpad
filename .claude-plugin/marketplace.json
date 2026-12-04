@@ -5,7 +5,7 @@
     {
       "name": "stashpad",
       "source": "./",
-      "description": "Local, readable memory for AI agents."
+      "description": "Local, readable memory for AI agents, checked against the code."
     }
   ]
 }
