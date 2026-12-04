@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 - **`stashpad restore <snapshot>` shows what it would change:** without `--yes` it now lists the memories a restore would bring back, remove, end or give other text, plus changes to waiting writes, handoffs, pins and the anchors, synonyms and feedback files, instead of only "Would put snapshot X back". When nothing differs it says so, and `--json` gives the same as one object. Memories are compared by their opened content, so in an encrypted store an unchanged memory is not listed. The preview writes nothing. Thanks to @Beehtrix! (#24, #154)
 

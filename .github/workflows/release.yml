@@ -1,12 +1,14 @@
 name: Release
 
-# Push a tag like v0.3.0 to make a GitHub release from the CHANGELOG section of that version.
+# A merge to main that raises the version in package.json makes the tag and the GitHub release from
+# the CHANGELOG section of that version. Pushing a tag like v0.3.0 does the same.
 # If npm trusted publishing is set up for this repository (npmjs.com > package settings > Trusted
 # Publisher > GitHub Actions, workflow release.yml), the same run publishes to npm and lists the
 # version in the MCP Registry. Without that, publish by hand with npm publish and run the
 # "MCP Registry" workflow.
 on:
   push:
+    branches: [main]
     tags: ["v*"]
 
 permissions:
@@ -23,42 +25,63 @@ jobs:
           node-version: 22
           registry-url: https://registry.npmjs.org
 
-      - name: Check the tag matches package.json
+      - name: Which version, and is it out already
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           version=$(node -p 'require("./package.json").version')
-          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then echo "tag ${GITHUB_REF_NAME} does not match package.json ${version}"; exit 1; fi
+          tag="v${version}"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            if [ "${tag}" != "${GITHUB_REF_NAME}" ]; then echo "tag ${GITHUB_REF_NAME} does not match package.json ${version}"; exit 1; fi
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          elif gh release view "${tag}" >/dev/null 2>&1; then
+            echo "${tag} is already released"
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
 
       - run: npm test
+        if: steps.v.outputs.go == 'true'
 
       - name: Release notes from CHANGELOG.md
+        if: steps.v.outputs.go == 'true'
+        env:
+          version: ${{ steps.v.outputs.version }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
           awk -v v="## ${version}" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md > notes.md
           if [ ! -s notes.md ]; then echo "No CHANGELOG section for ${version}"; exit 1; fi
           printf '\nInstall: `npm install -g stashpad@%s` · Check your setup: `stashpad doctor --client`\n' "${version}" >> notes.md
 
       - name: Create the GitHub release, or fill in the notes of one made on the website
+        if: steps.v.outputs.go == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.v.outputs.tag }}
         run: |
           # A release made on the website or with `gh release create` makes the tag too, so it
-          # already exists when this run starts. Then update it instead of failing before npm.
-          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
-            gh release edit "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME#v}" --notes-file notes.md
+          # may exist when this run starts. Then update it instead of failing before npm.
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release edit "${TAG}" --title "${TAG#v}" --notes-file notes.md
           else
-            gh release create "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag
+            gh release create "${TAG}" --title "${TAG#v}" --notes-file notes.md --target "${GITHUB_SHA}"
           fi
 
       - name: Publish to npm (trusted publishing; skipped when not set up)
         id: npm
+        if: steps.v.outputs.go == 'true'
         continue-on-error: true
         run: |
           npm install -g npm@11
           npm publish --provenance --access public
 
       - name: List in the MCP Registry
-        if: steps.npm.outcome == 'success'
+        if: steps.v.outputs.go == 'true' && steps.npm.outcome == 'success'
         env:
+          version: ${{ steps.v.outputs.version }}
           MCP_PUBLISHER_VERSION: v1.8.0
           MCP_PUBLISHER_SHA256_LINUX_AMD64: 1370446bbe74d562608e8005a6ccce02d146a661fbd78674e11cc70b9618d6cf
         run: |
@@ -66,7 +89,6 @@ jobs:
           curl -fsSLo "${archive}" "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/${archive}"
           echo "${MCP_PUBLISHER_SHA256_LINUX_AMD64}  ${archive}" | sha256sum --check --strict
           tar xzf "${archive}" mcp-publisher
-          version="${GITHUB_REF_NAME#v}"
           for i in 1 2 3 4 5 6 7 8 9 10; do
             [ "$(npm view "stashpad@${version}" version 2>/dev/null)" = "${version}" ] && break
             sleep 30
