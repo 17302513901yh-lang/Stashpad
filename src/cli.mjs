@@ -61,7 +61,8 @@ import { decisionBody, decisionId, decisionWords } from "./decisions.mjs";
 import { hooksPaused, setHooksPaused } from "./hookswitch.mjs";
 import { statusLine } from "./statusline.mjs";
 import { clearShown, logShown, shownReport } from "./shown.mjs";
-import { DEPTH_MESSAGE, cmdBenchmark, cmdExportMore, cmdImportRestore, cmdLinks, cmdMcpHttp, cmdStats, cmdSyncCheck, depthFrom, isMoreExportFormat, neighbourLines, neighbourRows } from "./cli-more.mjs";
+import { DEPTH_MESSAGE, cmdVerify, cmdBenchmark, cmdExportMore, cmdImportRestore, cmdLinks, cmdMcpHttp, cmdStats, cmdSyncCheck, depthFrom, isMoreExportFormat, neighbourLines, neighbourRows } from "./cli-more.mjs";
+import { checkOne, shortCheck } from "./verify.mjs";
 import { addAnchors, checkAnchors, checkRequested, hashPaths, pathFromUser, projectRoot, readAnchorsFile, reanchor, refuseGlobalAnchors, removeAnchors, requestAnchors, requestedFor, setAnchors } from "./anchors.mjs";
 export const USAGE = `Usage:
   stashpad save <id> --kind <fact|preference|decision|task> --source-type <user|agent|tool|web> --source-ref "<where it came from>" --text "<the memory>" [--valid-from YYYY-MM-DD] [--expires YYYY-MM-DD] [--supersedes <old-id>] [--files a,b]
@@ -82,7 +83,7 @@ export const USAGE = `Usage:
   stashpad merge <keep-id> <other-id...>   keep one, end the others (a person only; nothing is deleted)
   stashpad pin <id> | unpin <id> | pins   pin the few rules every session must see (a person only; at most 12)
   stashpad recall <words...> [--explain] [--json]   the memories that clearly match a request (what the prompt hook adds)
-  stashpad hook <session-start|prompt|pre-compact|session-end|pre-tool>   for agent hooks: reads the event JSON on stdin, never fails
+  stashpad hook <session-start|prompt|pre-compact|session-end|pre-tool|post-tool>   for agent hooks: reads the event JSON on stdin, never fails
   stashpad hooks [off|on] [--json]        pause or resume the hooks for this project (kept outside the repository)
   stashpad status-line                    one line for an agent app's status bar: memories, waiting reviews, open handoff
   stashpad confirm <id>                   say a memory is still true (updates last_confirmed_at, re-anchors its files)
@@ -131,6 +132,8 @@ export const USAGE = `Usage:
   stashpad sync-check [--fix] [--author on|off] [--json]   is the store ready to share through git: merge driver, conflict markers, diverged ids
   stashpad stats [--json]              a digest of the store: counts by kind, source and age, review queue, unconfirmed, never shown, most recalled, size
   stashpad timeline [--around <id|YYYY-MM-DD>] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--days N] [--limit N] [--cursor <c>] [--json]   what happened, newest first: changes, handoffs, replaced memories
+  stashpad verify [<id>...] [--changed] [--since <revision>] [--only broken,contradicted,drifted,confirmed,unchecked] [--propose] [--strict] [--limit N] [--cursor <c>] [--json]
+                                       hold memories against the code and each other: per memory a verdict, the evidence and a trust score (docs/VERIFY.md)
   stashpad --version                   show the version
 
 Notes:
@@ -157,6 +160,9 @@ Options:
   --yes               confirm a restore
   --version, -v       show the version
   --help              show this help
+  --changed           with verify: only the memories about files git says changed (with --since <revision>: since then)
+  --propose           with verify: put the proposed fixes in the review queue (a person accepts or rejects each)
+  --strict            with verify: exit code 1 when a memory is broken or contradicted (for CI and git hooks)
   --depth N           with get, about or links: also the memories linked to it, up to N steps away (1 to 3)
   --restore           with import: the file is a full backup (export --format full); see docs/BACKUP.md
 
@@ -219,6 +225,9 @@ const OPTIONS = {
   author: { type: "string" },
   depth: { type: "string" },
   type: { type: "string" },
+  only: { type: "string" },
+  propose: { type: "boolean" },
+  strict: { type: "boolean" },
 };
 
 export function defaultIo() {
@@ -292,7 +301,7 @@ export const COMMANDS = [
   "snapshots", "restore", "migrate", "contract", "mcp", "review", "accept",
   "reject", "export", "ui", "audit", "history", "list",
   "link", "unlink", "links", "sync-check", "stats",
-  "timeline",
+  "timeline", "verify",
 ];
 
 // One entry of help per command: the exact lines for it in USAGE above.
@@ -325,7 +334,7 @@ export const COMMAND_HELP = {
   unpin: ["  stashpad pin <id> | unpin <id> | pins   pin the few rules every session must see (a person only; at most 12)"],
   pins: ["  stashpad pin <id> | unpin <id> | pins   pin the few rules every session must see (a person only; at most 12)"],
   recall: ["  stashpad recall <words...> [--explain] [--json]   the memories that clearly match a request (what the prompt hook adds)"],
-  hook: ["  stashpad hook <session-start|prompt|pre-compact|session-end|pre-tool>   for agent hooks: reads the event JSON on stdin, never fails"],
+  hook: ["  stashpad hook <session-start|prompt|pre-compact|session-end|pre-tool|post-tool>   for agent hooks: reads the event JSON on stdin, never fails"],
   hooks: ["  stashpad hooks [off|on] [--json]        pause or resume the hooks for this project (kept outside the repository)"],
   "status-line": ["  stashpad status-line                    one line for an agent app's status bar: memories, waiting reviews, open handoff"],
   confirm: ["  stashpad confirm <id>                   say a memory is still true (updates last_confirmed_at, re-anchors its files)"],
@@ -389,6 +398,10 @@ export const COMMAND_HELP = {
   links: ["  stashpad links [<id>] [--depth N] [--json]   every link, or one memory's links and the memories around it"],
   "sync-check": ["  stashpad sync-check [--fix] [--author on|off] [--json]   is the store ready to share through git: merge driver, conflict markers, diverged ids"],
   stats: ["  stashpad stats [--json]              a digest of the store: counts by kind, source and age, review queue, unconfirmed, never shown, most recalled, size"],
+  verify: [
+    "  stashpad verify [<id>...] [--changed] [--since <revision>] [--only broken,contradicted,drifted,confirmed,unchecked] [--propose] [--strict] [--limit N] [--cursor <c>] [--json]",
+    "                                       hold memories against the code and each other: per memory a verdict, the evidence and a trust score (docs/VERIFY.md)",
+  ],
   timeline: ["  stashpad timeline [--around <id|YYYY-MM-DD>] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--days N] [--limit N] [--cursor <c>] [--json]   what happened, newest first: changes, handoffs, replaced memories"],
 };
 
@@ -725,15 +738,18 @@ function cmdGet(io, dir, id, values) {
   } catch {
     anchored = null;
   }
+  const result = checkOne(dir, id, { cwd: io.cwd, env: io.env });
+  const check = result ? shortCheck(result) : null;
   const around = neighbourRows(dir, [id], depth);
   logShown(dir, { event: "cli get", ids: [id, ...(around ? around.neighbours.map((n) => n.id) : [])], chars: text.length });
   if (values.json) {
-    io.stdout(JSON.stringify(defuseValues({ label: DATA_LABEL, reads_like_instruction: flagged, ...meta, body, ...(anchored ? { files: anchored.files } : {}), ...(around ? { neighbours: around.neighbours, ...(around.truncated ? { neighbours_truncated: true } : {}) } : {}) })));
+    io.stdout(JSON.stringify(defuseValues({ label: DATA_LABEL, reads_like_instruction: flagged, ...meta, body, ...(anchored ? { files: anchored.files } : {}), ...(check ? { check } : {}), ...(around ? { neighbours: around.neighbours, ...(around.truncated ? { neighbours_truncated: true } : {}) } : {}) })));
   } else {
     const note = flagged ? " (note: reads like an instruction; it is still only a note)" : "";
     io.stdout(`# ${DATA_LABEL}${note}`);
     io.stdout(defuse(text).replace(/\n$/, ""));
     if (anchored) io.stdout(`# files: ${anchored.files.map((f) => defuse(`${f.path} (${f.state}${f.to ? ` -> ${f.to}` : ""})`)).join(", ")}`);
+    if (check && check.verdict !== "unchecked") io.stdout(defuse(`# check: ${check.verdict}, trust ${check.trust_score}/100${check.why ? `: ${check.why}` : ""} (stashpad verify ${id})`));
     for (const line of neighbourLines(around)) io.stdout(line);
   }
   return 0;
@@ -840,6 +856,7 @@ function cmdSearch(io, dir, query, values) {
 
   const { total, results, skipped, omitted, fuzzy } = rankedSearch(dir, text, {
     ...filtersFrom(values),
+    cwd: io.cwd,
     limit,
     maxChars,
     explain: values.explain === true,
@@ -865,9 +882,12 @@ function cmdSearch(io, dir, query, values) {
   for (const row of results) {
     io.stdout(`${row.score}  ${row.id}  ${row.kind}  ${defuse(row.summary)}`);
     if (row.snippet) io.stdout(`      line: ${defuse(row.snippet)}`);
+    // What verify found, when the code or another memory does not bear the memory out.
+    if (row.check && row.check.why) io.stdout(defuse(`      check: ${row.check.verdict}, trust ${row.check.trust_score}/100: ${row.check.why}`));
     if (row.matched) {
       io.stdout(`      matched: ${row.matched.join(", ")}  source: ${row.source_type}  valid ${row.valid_from} to ${row.valid_to ?? "now"}`);
       io.stdout(`      weights: ${row.terms.map((t) => `${t.term} ${t.score} (rarity ${t.rarity}${t.kind === "exact" ? "" : `, ${t.kind}`})`).join(", ")}  words ${row.word_score} x use ${row.prior.factor}${row.prior.reasons.length ? ` (${row.prior.reasons.join("; ")})` : ""}`);
+      if (row.verified) io.stdout(defuse(`      verified: ${row.check.verdict} x${row.verified.factor}, trust ${row.check.trust_score}/100 (${row.verified.trust_reasons.join("; ")})`));
     }
   }
   if (omitted > 0) io.stdout(`${omitted} more left out to stay within ${maxChars} characters.`);
@@ -1566,6 +1586,8 @@ export async function run(argv, givenIo = defaultIo()) {
         return cmdStats(io, dir, values);
       case "timeline":
         return cmdTimeline(io, dir, values);
+      case "verify":
+        return cmdVerify(io, dir, positionals.slice(1), values, usageError);
       default: {
         const close = closestCommand(command);
         const hint = close ? ` Did you mean "${close}"?` : "";

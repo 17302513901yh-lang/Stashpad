@@ -117,3 +117,61 @@ export function gitStatus(cwd, { timeout = 2000, env = process.env } = {}) {
   }
   return { branch, files };
 }
+
+function runGit(cwd, args, { timeout = 3000, env = process.env, input = undefined, maxBuffer = 16 * 1024 * 1024 } = {}) {
+  const git = gitBinary(env);
+  if (!git || !cwd || !existsSync(cwd)) return null;
+  try {
+    return execFileSync(git, ["-c", "core.fsmonitor=", ...args], {
+      cwd,
+      timeout,
+      input,
+      stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"],
+      env: gitEnv(env),
+      maxBuffer,
+      windowsHide: true,
+    });
+  } catch {
+    return null;
+  }
+}
+
+// The content of blobs git already holds, by blob id: Map(id -> text). An anchor's hash is the git
+// blob id of the file as it was when a person confirmed the memory, so this is "the file as it was
+// then" whenever that version was ever added or committed. One "git cat-file --batch" for all ids:
+// it only reads objects (no filter, no hook, no diff program runs). Ids git does not have, binary
+// content and blobs over maxBlob are left out; any failure gives an empty map.
+export function gitBlobs(cwd, ids, { env = process.env, maxBlob = 1024 * 1024, maxIds = 200 } = {}) {
+  const out = new Map();
+  const wanted = [...new Set(ids)].filter((id) => /^[0-9a-f]{40}$/.test(id)).slice(0, maxIds);
+  if (wanted.length === 0) return out;
+  const raw = runGit(cwd, ["cat-file", "--batch"], { env, input: `${wanted.join("\n")}\n`, maxBuffer: 64 * 1024 * 1024 });
+  if (raw === null) return out;
+  let at = 0;
+  while (at < raw.length) {
+    const end = raw.indexOf(10, at);
+    if (end === -1) break;
+    const header = raw.subarray(at, end).toString("latin1").split(" ");
+    at = end + 1;
+    if (header.length !== 3 || !/^[0-9]+$/.test(header[2])) continue; // "<id> missing"
+    const size = Number(header[2]);
+    const body = raw.subarray(at, at + size);
+    at += size + 1;
+    if (header[1] === "blob" && size <= maxBlob && body.length === size && !body.subarray(0, 8000).includes(0)) out.set(header[0], body.toString("utf8"));
+  }
+  return out;
+}
+
+// A revision name a person typed (a branch, a tag, a commit id, HEAD~3): plain characters only and
+// never an option.
+export const validRevision = (ref) => typeof ref === "string" && /^[A-Za-z0-9_][A-Za-z0-9_.\/~^@{}-]{0,199}$/.test(ref) && !ref.includes("..");
+
+// The files that differ between a revision and HEAD, as project paths, or null when git cannot say
+// (no git, an unknown revision). Two commits are compared, so no working file is read and no filter
+// runs; add gitStatus for what is not committed yet.
+export function gitChangedSince(cwd, ref, { env = process.env } = {}) {
+  if (!validRevision(ref)) return null;
+  const raw = runGit(cwd, ["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", `${ref}`, "HEAD", "--"], { env });
+  if (raw === null) return null;
+  return raw.toString("utf8").split("\0").filter(Boolean);
+}

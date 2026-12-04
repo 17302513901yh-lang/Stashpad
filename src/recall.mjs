@@ -45,6 +45,12 @@ function decisionSummary(dir, hit) {
   }
 }
 
+// What verify found, when it disproved the memory: said in the line, so the agent reads the code first.
+function checkNote(check) {
+  if (!check?.why || (check.verdict !== "broken" && check.verdict !== "contradicted")) return "";
+  return ` (${check.verdict}, trust ${check.trust_score}/100: ${oneLine(check.why, 160)})`;
+}
+
 function safeCheck(dir, id, anchors, context) {
   try {
     return checkAnchors(dir, id, { root: context.root, anchors, context });
@@ -120,7 +126,8 @@ export function recall(dir, prompt, { limit = 3, maxChars = DEFAULT_RECALL_CHARS
   const terms = new Set(keyTerms(text));
   const none = () => ({ text: "", hits: [], ...(explain ? { explain: [] } : {}) });
   if (terms.size === 0) return none();
-  const { results } = rankedSearch(dir, text, { limit: 10, explain: true, fuzzy: false });
+  // The verdicts of verify.mjs go with the ranking: a memory the code disproved moves down.
+  const { results } = rankedSearch(dir, text, { limit: 10, explain: true, fuzzy: false, cwd, moves: anchorMoves, verify: checkFiles });
   const skip = new Set(exclude);
   // A "why" question (why, decided, chose, convention, policy...) is answered by decisions: they come
   // first, and one shared word is enough for them.
@@ -152,7 +159,7 @@ export function recall(dir, prompt, { limit = 3, maxChars = DEFAULT_RECALL_CHARS
       gone += 1;
       continue;
     }
-    const line = `- [${hit.kind}] ${hit.id}: ${oneLine(hit.kind === "decision" ? decisionSummary(dir, hit) : hit.summary, 220)}${anchorNote(status)}`;
+    const line = `- [${hit.kind}] ${hit.id}: ${oneLine(hit.kind === "decision" ? decisionSummary(dir, hit) : hit.summary, 220)}${anchorNote(status) || checkNote(hit.check)}`;
     if (used + line.length + 1 > maxChars) break;
     lines.push(line);
     used += line.length + 1;

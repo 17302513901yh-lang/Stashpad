@@ -15,6 +15,9 @@ import { listMemories } from "./store.mjs";
 import { setAuditAuthor, syncCheck } from "./synccheck.mjs";
 import { VENDOR_FORMATS, vendorExport } from "./vendor.mjs";
 import { encryptionOf } from "./vault.mjs";
+import { gitChangedSince, gitStatus, validRevision } from "./git.mjs";
+import { decodeCursor, encodeCursor } from "./paging.mjs";
+import { VERDICTS, proposeCorrections, verifyStore } from "./verify.mjs";
 
 export const isMoreExportFormat = (format) => format === "full" || VENDOR_FORMATS.includes(format);
 
@@ -240,4 +243,79 @@ export async function cmdMcpHttp(io, dir, values, usageError) {
   io.stdout(`Only this computer can reach it. It stays open until you press Ctrl+C. Store: ${dir}`);
   await new Promise(() => {});
   return 0;
+}
+
+// stashpad verify [<id>...] [--changed] [--since <revision>] [--only a,b] [--propose] [--strict]
+// Holds memories against the code and the other memories. Reads only, unless --propose: then the
+// proposed fixes go to the review queue, where a person accepts or rejects them.
+export function cmdVerify(io, dir, ids, values, usageError) {
+  let only = null;
+  if (values.only !== undefined) {
+    only = [...new Set(values.only.split(",").map((v) => v.trim()).filter(Boolean))];
+    const bad = only.filter((v) => !VERDICTS.includes(v));
+    if (only.length === 0 || bad.length) return usageError(io, `--only takes verdicts from: ${VERDICTS.join(", ")}`);
+  }
+  let limit = 50;
+  if (values.limit !== undefined) {
+    limit = Number(values.limit);
+    if (!digits(values.limit) || !Number.isInteger(limit) || limit < 1 || limit > 500) return usageError(io, "--limit must be a whole number from 1 to 500");
+  }
+  if (values.since !== undefined && !validRevision(values.since)) return usageError(io, "verify --since takes a git revision (a branch, a tag, a commit id, HEAD~3)");
+  if (ids.length && (values.changed || values.since !== undefined)) return usageError(io, "verify takes ids, or --changed / --since, not both");
+  const request = { ids: ids.join(","), changed: values.changed === true, since: values.since ?? null, only: only ? only.join(",") : null, limit };
+  const offset = decodeCursor(values.cursor, request);
+
+  let paths = null;
+  if (values.changed || values.since !== undefined) {
+    // The files git says changed: not committed yet, plus everything since the revision.
+    const open = gitStatus(io.cwd, { env: io.env });
+    const since = values.since === undefined ? [] : gitChangedSince(io.cwd, values.since, { env: io.env });
+    if (open === null || since === null) throw new StoreError(values.since !== undefined && open !== null ? `git does not know the revision "${values.since}" here.` : "git could not list the changed files here. Run verify without --changed to check every memory.");
+    paths = [...new Set([...open.files, ...since])];
+  }
+  const found = verifyStore(dir, { ids: ids.length ? ids : null, paths, only, cwd: io.cwd, env: io.env });
+  const proposals = values.propose ? proposeCorrections(dir, found.results, { cwd: io.cwd, env: io.env }) : null;
+  const failing = found.results.filter((r) => r.verdict === "broken" || r.verdict === "contradicted").length;
+  const code = values.strict && failing > 0 ? 1 : 0;
+  const page = found.results.slice(offset, offset + limit);
+  const next = offset + page.length < found.results.length ? encodeCursor(offset + page.length, request) : null;
+
+  if (values.json) {
+    io.stdout(JSON.stringify(defuseValues({
+      root: found.root,
+      checked: found.checked,
+      counts: found.counts,
+      ...(paths ? { changed_files: paths.length } : {}),
+      results: page,
+      total: found.results.length,
+      ...(next ? { next_cursor: next } : {}),
+      ...(proposals ? { proposals } : {}),
+    })));
+    return code;
+  }
+  const scope = paths ? ` that speak about the ${paths.length} changed file(s)` : "";
+  if (found.checked === 0) {
+    io.stdout(paths ? (paths.length ? "No memory speaks about the files that changed." : "No file changed; nothing to verify.") : "No current memory to verify.");
+    return 0;
+  }
+  io.stdout(`Verified ${found.checked} memories${scope} against ${found.root}: ${VERDICTS.filter((v) => found.counts[v] > 0).map((v) => `${found.counts[v]} ${v}`).join(", ")}.`);
+  // Without ids or --only, the memories that hold (or say nothing to check) are counted, not listed.
+  const quietOnes = ids.length === 0 && only === null;
+  const shown = quietOnes ? page.filter((r) => r.verdict !== "confirmed" && r.verdict !== "unchecked") : page;
+  for (const r of shown) {
+    io.stdout(defuse(`${r.verdict.padEnd(13)} ${r.id}  (${r.kind}, trust ${r.trust_score}/100)`));
+    for (const e of r.evidence) io.stdout(defuse(`    ${e.state.padEnd(13)} ${e.detail}`));
+    if (r.evidence_omitted) io.stdout(`    (${r.evidence_omitted} more; --json has the same cut)`);
+    if (r.fix?.action === "supersede") io.stdout(defuse(`    fix: replace it with the same text, ${r.fix.reason}`));
+    else if (r.fix?.action === "end") io.stdout(defuse(`    fix: end it (stashpad forget ${r.id} --reason "..."), or save what is true now with --supersedes ${r.id}`));
+    else if (r.fix?.action === "look") io.stdout(defuse(`    next: ${r.fix.reason}`));
+  }
+  if (quietOnes && shown.length === 0 && page.length > 0 && failing === 0 && found.counts.drifted === 0) io.stdout("Nothing the code or another memory disproves. See each one with: stashpad verify <id>");
+  if (next) io.stdout(`(${found.results.length - offset - page.length} more; --limit, or --json with --cursor)`);
+  if (proposals) {
+    const queued = proposals.filter((p) => p.status === "queued");
+    for (const p of proposals) io.stdout(defuse(p.status === "queued" ? `Proposed for review: ${p.queued} (${p.action === "supersede" ? `replaces ${p.id}` : `ends ${p.id}`})` : `Not proposed for ${p.id}: ${p.reason}`));
+    io.stdout(queued.length ? `${queued.length} proposal(s) wait for a person: stashpad review` : "Nothing to propose.");
+  } else if (found.results.some((r) => r.fix && r.fix.action !== "look")) io.stdout("Put the fixes in the review queue with: stashpad verify --propose (a person accepts or rejects each one)");
+  return code;
 }

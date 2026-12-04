@@ -298,7 +298,8 @@ function queueForReview(dir, meta, body, context) {
   }
   const folder = join(dir, PENDING);
   mkdirSync(folder, { recursive: true });
-  const refused = gateReason(body, comparableBodies(context, id));
+  // The memory this one replaces is not a rival copy: a correction often keeps most of its words.
+  const refused = gateReason(body, comparableBodies(context, id).filter((item) => item.id !== meta.supersedes));
   if (refused !== null) {
     appendAudit(dir, { action: "refused", id, source_type: meta.source_type, source_ref: meta.source_ref, reason: refused });
     throw new StoreError(`not queued: ${refused}`);
@@ -873,7 +874,7 @@ export function searchEntries(dir, query, options = {}) {
     text: `${entry.id.replace(/-/g, " ")} ${entry.body}`,
   }));
   const synonyms = synonymMapFor(dir);
-  return { searched, docs, synonyms, ranked: bm25Rank(docs, query, { synonyms }), skipped };
+  return { searched, docs, synonyms, ranked: bm25Rank(docs, query, { synonyms }), skipped, entries };
 }
 
 export const summarizeEntry = summarize;

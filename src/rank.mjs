@@ -3,22 +3,31 @@
 //   - the fuzzy fallback (fuzzy.mjs) when the words found nothing;
 //   - per result the best-matching line when that is not the first line (snippet.mjs), the matched
 //     words in it, and with explain every matched term and its weight;
+//   - the verdict of verify.mjs: a memory the code or a newer memory disproved moves down, and every
+//     result carries its check (verdict, trust score, the line that decided it);
 //   - an offset for paging and a character budget.
 // Everything is deterministic: the same store and query give the same answer.
 import { searchEntries, summarizeEntry, todayIso } from "./store.mjs";
 import { usePrior } from "./prior.mjs";
 import { fuzzyRank } from "./fuzzy.mjs";
 import { bestLine, fitBudget } from "./snippet.mjs";
+import { VERIFY_FACTORS, shortCheck, verifier } from "./verify.mjs";
+
+// At most this many matches are held against the code in one search; the ones after it keep their place.
+export const MAX_VERIFIED = 100;
 
 const round = (n) => Math.round(n * 100) / 100;
 
 // options: limit, offset, explain, maxChars, fuzzy (default true), plus the filters of store.mjs
-// (kinds, sourceTypes, asOf, since, until, includeEnded).
+// (kinds, sourceTypes, asOf, since, until, includeEnded); verify: false leaves the verdicts out
+// (a search in the past, with asOf or includeEnded, never has them); cwd, moves and history go to
+// verify.mjs.
 // Returns { total, results, skipped, matched, more, omitted, fuzzy }:
 //   matched  how many memories matched in all        more     true when results remain after this page
 //   omitted  results left out by maxChars            fuzzy    null, or { corrections } when the fallback answered
 export function rankedSearch(dir, query, options = {}) {
   const { limit = 10, offset = 0, explain = false, maxChars = null, fuzzy = true, today = todayIso() } = options;
+  const checking = options.verify !== false && !options.asOf && !options.includeEnded;
   const found = searchEntries(dir, query, options);
   const byId = new Map(found.searched.map((entry) => [entry.id, entry]));
   let ranked = found.ranked;
@@ -33,9 +42,29 @@ export function rankedSearch(dir, query, options = {}) {
   const prior = usePrior(dir, { today });
   const scored = ranked.map((hit) => {
     const use = prior(byId.get(hit.id));
-    return { hit, use, score: hit.score * use.factor };
+    return { hit, use, score: hit.score * use.factor, check: null };
   });
   scored.sort((a, b) => b.score - a.score || a.hit.id.localeCompare(b.hit.id));
+  // The best matches are held against the code and the other memories. A verdict never fails a
+  // search: when it cannot be worked out the memory keeps its place and carries no check.
+  if (checking && scored.length > 0) {
+    let round = null;
+    try {
+      round = verifier(dir, { cwd: options.cwd, today, entries: found.entries, moves: options.moves !== false, history: options.history !== false });
+    } catch {
+      round = null;
+    }
+    for (const row of round ? scored.slice(0, MAX_VERIFIED) : []) {
+      try {
+        row.check = round.verify(byId.get(row.hit.id));
+      } catch {
+        row.check = null;
+      }
+      // A pinned memory is never lowered: a person put it in front of every session on purpose.
+      if (row.check && !row.use.pinned) row.score *= VERIFY_FACTORS[row.check.verdict];
+    }
+    scored.sort((a, b) => b.score - a.score || a.hit.id.localeCompare(b.hit.id));
+  }
   // A pinned memory the words put on this page stays on it, whatever the prior did to the others.
   const end = offset + limit;
   let page = scored.slice(offset, end);
@@ -46,7 +75,7 @@ export function rankedSearch(dir, query, options = {}) {
   }
   page = page.sort((a, b) => b.score - a.score || a.hit.id.localeCompare(b.hit.id));
 
-  const rows = page.map(({ hit, use, score }) => {
+  const rows = page.map(({ hit, use, score, check }) => {
     const entry = byId.get(hit.id);
     const line = bestLine(entry.body, new Map(hit.terms.map((t) => [t.term, t.weight * Math.max(t.rarity, 0.05)])));
     return {
@@ -57,6 +86,7 @@ export function rankedSearch(dir, query, options = {}) {
       ...(line.snippet !== summarizeEntry(entry).summary ? { snippet: line.snippet } : {}),
       snippet_terms: line.terms,
       ...(fallback ? { fuzzy: true } : {}),
+      ...(check ? { check: shortCheck(check) } : {}),
       ...(explain
         ? {
           matched: fallback ? hit.terms.map((t) => `${t.term} (fuzzy)`) : hit.matched,
@@ -64,6 +94,7 @@ export function rankedSearch(dir, query, options = {}) {
           terms: hit.terms.map((t) => ({ term: t.term, kind: fallback ? "fuzzy" : t.exact ? "exact" : "synonym", weight: t.weight, rarity: round(t.rarity), score: round(t.score) })),
           word_score: round(hit.score),
           prior: { factor: use.factor, reasons: use.reasons },
+          ...(check ? { verified: { factor: use.pinned ? 1 : VERIFY_FACTORS[check.verdict], trust_reasons: check.trust_reasons, evidence: check.evidence.slice(0, 5) } } : {}),
         }
         : {}),
     };

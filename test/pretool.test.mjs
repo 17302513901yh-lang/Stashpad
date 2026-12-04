@@ -127,7 +127,7 @@ test("the plugin wires the hook to the tools that change a file, and doctor sees
   assert.deepEqual(hooks.PreToolUse[0].matcher.split("|"), FILE_TOOLS);
   assert.match(hooks.PreToolUse[0].hooks[0].command, /stashpad\.mjs" hook pre-tool$/);
   assert.ok(hooks.PreToolUse[0].hooks[0].timeout <= 5);
-  for (const [name, list] of Object.entries(hooks)) if (name !== "PreToolUse") assert.equal(list[0].matcher, undefined);
+  for (const [name, list] of Object.entries(hooks)) if (name !== "PreToolUse" && name !== "PostToolUse") assert.equal(list[0].matcher, undefined);
   const home = mkdtempSync(join(tmpdir(), "stashpad-home-"));
   mkdirSync(join(home, ".claude"));
   writeFileSync(join(home, ".claude", "settings.json"), JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Edit|Write", hooks: [{ type: "command", command: "stashpad hook pre-tool" }] }] } }));

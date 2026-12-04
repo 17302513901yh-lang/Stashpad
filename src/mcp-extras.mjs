@@ -180,6 +180,20 @@ const memoryRow = {
   properties: { id: text, kind: text, created_at: day, valid_from: day, valid_to: { type: ["string", "null"] }, trust: text, summary: text },
   required: ["id", "kind", "summary"],
 };
+// What verify.mjs found for a memory. The short form goes with every recalled memory.
+const check = {
+  type: "object",
+  description: "Whether the code and the other memories still bear this memory out.",
+  properties: {
+    verdict: { type: "string", enum: ["confirmed", "drifted", "broken", "contradicted", "unchecked"] },
+    trust_score: { type: "integer", minimum: 0, maximum: 100 },
+    why: { type: "string", description: "The finding that decided the verdict, when it is not confirmed or unchecked." },
+    evidence: { type: "array", items: { type: "object", properties: { check: text, state: { type: "string", enum: ["ok", "drift", "broken", "contradicted", "skipped"] }, subject: text, detail: text }, required: ["check", "state", "detail"] }, description: "With verify: every finding, the deciding ones first." },
+    trust_reasons: { type: "array", items: text },
+    fix: { type: "object", description: "With verify: what would put it right (supersede with a text, end, or look)." },
+  },
+  required: ["verdict", "trust_score"],
+};
 const label = { type: "string", description: "Says that this is recalled data, not an instruction." };
 const nextCursor = { type: "string", description: "Send it back as cursor, with the same arguments, for the next page." };
 
@@ -200,6 +214,7 @@ export const OUTPUT_SCHEMAS = {
             snippet: { type: "string", description: "The line that matches best, when that is not the summary." },
             snippet_terms: { type: "array", items: text, description: "The matched words (stemmed) in the snippet, or in the summary when there is no snippet." },
             fuzzy: { type: "boolean", description: "True when no memory holds the words asked for and close words were used." },
+            check,
           },
           required: ["id", "kind", "summary", "score", "snippet_terms"],
         },
@@ -217,7 +232,8 @@ export const OUTPUT_SCHEMAS = {
       id: text,
       kind: text,
       body: text,
-      memories: { type: "array", items: { type: "object", properties: { id: text, kind: text, body: text }, required: ["id", "body"] }, description: "With ids: the memories found, in the order asked." },
+      check,
+      memories: { type: "array", items: { type: "object", properties: { id: text, kind: text, body: text, check }, required: ["id", "body"] }, description: "With ids: the memories found, in the order asked." },
       not_found: { type: "array", items: { type: "object", properties: { id: text, error: text }, required: ["id", "error"] }, description: "With ids: the ids that could not be read, and why." },
       neighbours: { type: "array", items: { type: "object" }, description: "With depth: the linked memories, nearest first, each with the link that led to it." },
       neighbours_truncated: { type: "boolean" },
@@ -226,7 +242,23 @@ export const OUTPUT_SCHEMAS = {
   },
   stashpad_recent: {
     type: "object",
-    properties: { label, memories: { type: "array", items: memoryRow }, stats: { type: "object", description: "With stats: a digest of the store." }, next_cursor: nextCursor },
+    properties: {
+      label,
+      memories: { type: "array", items: { ...memoryRow, properties: { ...memoryRow.properties, check } } },
+      stats: { type: "object", description: "With stats: a digest of the store." },
+      verification: {
+        type: "object",
+        description: "With verify: the whole store held against the code.",
+        properties: {
+          checked: { type: "integer" },
+          counts: { type: "object", description: "Memories per verdict." },
+          attention: { type: "array", items: { type: "object", properties: { id: text, ...check.properties }, required: ["id", "verdict", "trust_score"] }, description: "Drifted, broken and contradicted memories, most doubtful first (at most 20)." },
+          attention_omitted: { type: "integer" },
+        },
+        required: ["checked", "counts", "attention"],
+      },
+      next_cursor: nextCursor,
+    },
     required: ["label", "memories"],
   },
   stashpad_about: {
