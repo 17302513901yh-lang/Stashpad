@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The README quick start in Spanish** (`docs/README.es.md`): the description, Quickstart, Why Stashpad? and the start and end of a session, following README version 0.4, with a link from the English README. Thanks to @gardemia-desing! (#78, #153)
+
 - **Help for one command:** `stashpad help <command>` and `<command> --help` now print only that command's lines instead of the whole 83-line help, `stashpad help` on its own prints the full help instead of "Unknown command", and `help <typo>` is a usage error (exit 2) with a "Did you mean" hint. A test keeps the per-command help in step with the full help. Thanks to @ghozali25! (#77, #151)
 
 - **`stashpad shown --clear` refuses a filter:** `shown --clear --since <day>` (and `--today` or `--session <id>`) used to ignore the filter and empty the whole log, even for a day that matched nothing or was not a real date. A filter with `--clear` now prints one line and the help pointer with exit code 2 and removes nothing; `shown --clear` on its own works as before. Thanks to @DesolateYH! (#144, #147)
