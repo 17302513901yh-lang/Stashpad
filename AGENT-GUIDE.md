@@ -117,6 +117,8 @@ With a shell: `stashpad verify --json`, `stashpad verify <id> --json`, `stashpad
 ## Reading the output
 
 - `review` lists what waits for a person. An id like `forget-<name>` is an ending request.
+- A person can run `review -i` in a terminal to read each proposal in full and
+  accept, reject, skip or quit.
   The id you pass to `accept` or `reject` is the one in that list.
 - A search with no match prints `No match for "..." among N searched memories` and exits 0.
   An exit code of 1 means a real problem; 2 means the command was wrong.

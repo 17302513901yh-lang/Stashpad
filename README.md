@@ -146,10 +146,15 @@ Writes from agents, tools and the web wait in review:
 
 ```bash
 stashpad review
+stashpad review -i      # read each proposal in full and decide in the terminal
 stashpad accept <id>
 stashpad reject <id> --reason "not verified"
 stashpad audit
 ```
+
+In interactive review, enter `a` to accept, `r` to reject and optionally give
+a reason, `s` to skip, or `q` to quit. Skipped proposals stay in the queue.
+Quit or press Ctrl+C to stop reviewing and keep the decisions already made.
 
 ## Use it from an MCP client
 

@@ -32,6 +32,21 @@ function fresh() {
   return mkdtempSync(join(tmpdir(), "stashpad-review-"));
 }
 
+function terminal(answers) {
+  const h = harness();
+  const prompts = [];
+  let closed = false;
+  h.io.stdinIsTTY = true;
+  h.io.openPrompt = () => ({
+    ask: async (question) => {
+      prompts.push(question);
+      return answers.shift() ?? null;
+    },
+    close: () => { closed = true; },
+  });
+  return { ...h, prompts, closed: () => closed };
+}
+
 const agentNote = (dir, id = "agent-note", extra = {}) =>
   saveMemory(dir, {
     id,
@@ -186,6 +201,84 @@ test("CLI: reject needs an id and records the reason", async () => {
     0,
   );
   assert.equal(readAudit(dir).at(-1).reason, "wrong project");
+});
+
+test("CLI interactive review shows full text and handles accept, reject, skip and quit", async () => {
+  const dir = fresh();
+  agentNote(dir, "a-accept", { text: "A fictional first line.\nThe second line says you should now review this example." });
+  agentNote(dir, "b-reject", { text: "The greenhouse closes on Tuesdays." });
+  agentNote(dir, "c-skip", { text: "The weather log uses Celsius." });
+  agentNote(dir, "d-quit", { text: "The sample pond holds rainwater." });
+  const h = terminal(["unknown", "a", "r", "The schedule is unverified.", "s", "q"]);
+
+  assert.equal(await run(["review", "-i", "--dir", dir], h.io), 0);
+  assert.match(h.out.join("\n"), /agent inference from the repo/);
+  assert.match(h.out.join("\n"), /The second line says you should now review this example/);
+  assert.match(h.out.join("\n"), /reads like an instruction/);
+  assert.equal(h.out.at(-1), "1 accepted, 1 rejected, 1 skipped.");
+  assert.equal(h.prompts.filter((line) => line.includes("[a]ccept")).length, 5);
+  assert.equal(h.closed(), true);
+  assert.deepEqual(listPending(dir).rows.map((row) => row.id), ["c-skip", "d-quit"]);
+  assert.equal(existsSync(join(dir, "a-accept.md")), true);
+  assert.equal(existsSync(join(dir, "rejected", "b-reject.md")), true);
+  assert.equal(readAudit(dir).find((entry) => entry.action === "rejected").reason, "The schedule is unverified.");
+});
+
+test("CLI interactive review refuses piped input and machine-readable output", async () => {
+  const dir = fresh();
+  agentNote(dir);
+  const before = readAudit(dir);
+  const piped = harness();
+  piped.io.openPrompt = () => assert.fail("must not open a prompt for piped input");
+  assert.equal(await run(["review", "--interactive", "--dir", dir], piped.io), 2);
+  assert.match(piped.err.join("\n"), /requires a terminal/);
+
+  const json = terminal(["a"]);
+  assert.equal(await run(["review", "-i", "--json", "--dir", dir], json.io), 2);
+  assert.match(JSON.parse(json.err[0]).error, /--json/);
+  assert.equal(json.prompts.length, 0);
+  assert.deepEqual(readAudit(dir), before);
+  assert.deepEqual(listPending(dir).rows.map((row) => row.id), ["agent-note"]);
+});
+
+test("CLI interactive review preserves decisions and stops at EOF during a reason", async () => {
+  const dir = fresh();
+  agentNote(dir, "a-saved");
+  agentNote(dir, "b-waiting", { text: "The garden log uses cubic metres." });
+  const h = terminal(["a", "r", null]);
+  assert.equal(await run(["review", "-i", "--dir", dir], h.io), 0);
+  assert.equal(h.out.at(-1), "1 accepted, 0 rejected, 0 skipped.");
+  assert.equal(h.closed(), true);
+  assert.equal(existsSync(join(dir, "a-saved.md")), true);
+  assert.deepEqual(listPending(dir).rows.map((row) => row.id), ["b-waiting"]);
+});
+
+test("CLI interactive review reloads conflicts and continues after a failed accept", async () => {
+  const dir = fresh();
+  agentNote(dir, "a-new", { text: "The office street address is 100 Sample Lane." });
+  agentNote(dir, "b-conflict", { text: "The office street address is 200 Demo Crescent." });
+  agentNote(dir, "c-broken", { text: "The export fixture uses plain text.", supersedes: "missing" });
+  agentNote(dir, "d-next", { text: "The workshop meets every Friday." });
+  assert.deepEqual(listPending(dir).rows.find((row) => row.id === "b-conflict").conflicts, []);
+
+  const h = terminal(["a", "s", "a", "a"]);
+  assert.equal(await run(["review", "-i", "--dir", dir], h.io), 1);
+  assert.match(h.out.join("\n"), /may conflict with a-new/);
+  assert.match(h.err.join("\n"), /c-broken.*no memory named "missing"/s);
+  assert.equal(h.out.at(-1), "2 accepted, 0 rejected, 1 skipped, 1 failed.");
+  assert.deepEqual(listPending(dir).rows.map((row) => row.id), ["b-conflict", "c-broken"]);
+  assert.equal(existsSync(join(dir, "d-next.md")), true);
+});
+
+test("CLI interactive review shows an ending request and accepts it by its queue ID", async () => {
+  const dir = fresh();
+  putAuditMemory(dir, "retired-note");
+  queueForget(dir, "retired-note", "The example was retired.", "demo", "user");
+  const h = terminal(["a"]);
+  assert.equal(await run(["review", "-i", "--dir", dir], h.io), 0);
+  assert.match(h.out.join("\n"), /End request for "retired-note"\. Reason: The example was retired\./);
+  assert.equal(readAudit(dir).at(-1).action, "forgotten");
+  assert.deepEqual(listPending(dir).rows, []);
 });
 
 test("CLI: audit accepts a larger limit and keeps JSON output", async () => {
