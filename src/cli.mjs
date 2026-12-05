@@ -650,7 +650,7 @@ async function cmdUi(io, dir, values) {
   const portText = values.port;
   const port = portText === undefined ? 4317 : Number(portText);
   if ((portText !== undefined && !isDigitsOnly(portText)) || !Number.isInteger(port) || port < 0 || port > 65535) {
-    return usageError(io, "--port must be a whole number from 0 to 65535");
+    return usageError(io, `--port must be a whole number from 0 to 65535, not "${portText}".`);
   }
   let ui;
   try {
@@ -705,7 +705,7 @@ function cmdAudit(io, dir, id, values) {
     (limitText !== undefined && !isDigitsOnly(limitText)) ||
     !Number.isInteger(limit) || limit < 1 || limit > 10000
   ) {
-    return usageError(io, "audit --limit must be a whole number from 1 to 10000");
+    return usageError(io, `audit --limit must be a whole number from 1 to 10000, not "${limitText}".`);
   }
   const entries = readAudit(dir, limit, id);
   // A typo must not look like an empty store. readMemory gives the same
@@ -841,7 +841,7 @@ function cmdSearch(io, dir, query, values) {
   }
   const limit = values.limit === undefined ? 10 : Number(values.limit);
   if ((values.limit !== undefined && !isDigitsOnly(values.limit)) || !Number.isInteger(limit) || limit < 1 || limit > 100) {
-    return usageError(io, "--limit must be a whole number from 1 to 100");
+    return usageError(io, `--limit must be a whole number from 1 to 100, not "${values.limit}".`);
   }
   const badFilter = checkFilterValues(io, values);
   if (badFilter !== null) return badFilter;
@@ -970,7 +970,7 @@ async function cmdDoctor(io, dir, values) {
 function cmdBrief(io, dir, values) {
   const maxChars = values["max-chars"] === undefined ? DEFAULT_BRIEF_CHARS : Number(values["max-chars"]);
   if ((values["max-chars"] !== undefined && !isDigitsOnly(values["max-chars"])) || !Number.isInteger(maxChars) || maxChars < 300 || maxChars > 20000) {
-    return usageError(io, "--max-chars must be a whole number from 300 to 20000");
+    return usageError(io, `--max-chars must be a whole number from 300 to 20000, not "${values["max-chars"]}".`);
   }
   const brief = buildBrief(dir, { maxChars, cwd: io.cwd });
   const out = values.json ? JSON.stringify(defuseValues(brief)) : fence(brief.text);
@@ -1201,7 +1201,7 @@ function cmdShown(io, dir, values) {
   if (values.since !== undefined && !isValidDay(values.since)) return usageError(io, `--since must be a date like 2026-10-01, not "${values.since}".`);
   if (values.today && values.since !== undefined) return usageError(io, "shown takes --today or --since, not both.");
   const limit = values.limit === undefined ? 20 : Number(values.limit);
-  if ((values.limit !== undefined && !isDigitsOnly(values.limit)) || !Number.isInteger(limit) || limit < 1 || limit > 1000) return usageError(io, "--limit must be a whole number from 1 to 1000");
+  if ((values.limit !== undefined && !isDigitsOnly(values.limit)) || !Number.isInteger(limit) || limit < 1 || limit > 1000) return usageError(io, `--limit must be a whole number from 1 to 1000, not "${values.limit}".`);
   const since = values.today ? todayIso() : values.since ?? null;
   const report = shownReport(dir, { since, session: values.session ?? null });
   if (values.json) {
@@ -1325,7 +1325,7 @@ export async function run(argv, givenIo = defaultIo()) {
         return cmdGet(io, dir, id, values);
       case "entities": {
         const limit = values.limit === undefined ? 30 : Number(values.limit);
-        if ((values.limit !== undefined && !isDigitsOnly(values.limit)) || !Number.isInteger(limit) || limit < 1 || limit > 500) return usageError(io, "--limit must be a whole number from 1 to 500");
+        if ((values.limit !== undefined && !isDigitsOnly(values.limit)) || !Number.isInteger(limit) || limit < 1 || limit > 500) return usageError(io, `--limit must be a whole number from 1 to 500, not "${values.limit}".`);
         const { total, rows } = listEntities(dir, { limit, includeEnded: values.all === true });
         if (values.json) io.stdout(JSON.stringify(defuseValues({ total, rows })));
         else if (rows.length === 0) io.stdout("No names, tools or files found in the current memories.");
