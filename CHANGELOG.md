@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.6.2
 
+- **Number errors name the refused value:** the six range errors for `--limit`, `--max-chars` and `--port` now quote what was passed, like `--expires-days` does. Thanks to @17302513901yh-lang! (#157, #167)
+- **A command reference** (`docs/COMMANDS.md`) starts with `get`, `history`, `list`, `search`, `entities`, `about`, `misses`, `duplicates` and `recall`. Thanks to @Daiyuanranfeng! (#49, #168)
 - **The README quick start in German** (`docs/README.de.md`): the description, Quickstart, Why Stashpad? and the start and end of a session, following README version 0.6, with a link from the English README and from the other translations. Thanks to @ghozali25! (#78, #160)
 
 ## 0.6.1
