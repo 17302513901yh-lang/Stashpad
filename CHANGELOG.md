@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.3
+
+- **Import and export format errors name the refused value:** `import --format` and `export --format` now say `must be jsonl or text, not "yaml".` instead of leaving out what was typed, like the other option errors. Thanks to @Jacethejace! (#158, #165)
+- **The command reference covers snapshots and migration** (`docs/COMMANDS.md`): `snapshot`, `snapshots`, `restore` (with the preview) and `migrate`, with examples from a temporary store. Thanks to @Daiyuanranfeng! (#49, #170)
+
 ## 0.6.2
 
 - **Number errors name the refused value:** the six range errors for `--limit`, `--max-chars` and `--port` now quote what was passed, like `--expires-days` does. Thanks to @17302513901yh-lang! (#157, #167)
