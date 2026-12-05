@@ -243,11 +243,15 @@ test("every help-table line appears verbatim in the full help (#77)", async () =
   }
 });
 
-test("the command reference covers the find and inspect group (#49)", async () => {
+test("the command reference covers its documented command groups (#49)", async () => {
   const { COMMAND_HELP } = await import("../src/cli.mjs");
   const reference = readFileSync(join(root, "docs", "COMMANDS.md"), "utf8");
   const names = new Set([...reference.matchAll(/^### `([a-z-]+)`$/gm)].map((match) => match[1]));
-  for (const name of ["get", "history", "list", "search", "entities", "about", "misses", "duplicates", "recall"]) {
+  const expected = [
+    "get", "history", "list", "search", "entities", "about", "misses", "duplicates", "recall",
+    "snapshot", "snapshots", "restore", "migrate",
+  ];
+  for (const name of expected) {
     assert.ok(names.has(name), `${name}: missing heading in docs/COMMANDS.md`);
   }
   for (const name of names) {

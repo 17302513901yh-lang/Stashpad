@@ -1,6 +1,6 @@
 # Command reference
 
-This page covers commands for finding and inspecting memories. Run
+This page covers finding and inspecting memories, snapshots, and migration. Run
 `stashpad --help` for all commands or `stashpad help <command>` for its flags.
 
 ## Try the examples
@@ -175,3 +175,92 @@ Stashpad memories that match this request:
 ```
 
 See also [search](#search) and [prompt hooks](HOOKS.md).
+
+## Snapshots and migration
+
+Try these examples in the temporary store from the [setup above](#try-the-examples).
+Snapshot names contain a timestamp. Use the name shown by your own run. The
+file count depends on what is in the store when you take the snapshot.
+
+### `snapshot`
+
+Copy the current store data into `.snapshots/` inside the same store. This
+creates a snapshot and leaves the live memories as they are. A person or
+an agent can take a snapshot.
+
+```sh
+stashpad snapshot --label before-sensor
+```
+
+```text
+Snapshot 2026-12-05T11-28-08-373Z-before-sensor (5 files). Put it back with: stashpad restore 2026-12-05T11-28-08-373Z-before-sensor --yes
+```
+
+Start with a [restore preview](#restore) when you need to put a snapshot back.
+
+### `snapshots`
+
+List snapshot names, including those made automatically. A person or an agent
+can run this read-only command. In the sample store, replacing `backup-v1`
+created the snapshot ending in `-auto`.
+
+```sh
+stashpad snapshots
+```
+
+```text
+2026-12-05T11-28-07-761Z-auto
+2026-12-05T11-28-08-373Z-before-sensor
+```
+
+See also [snapshot](#snapshot) to make one and [restore](#restore) to preview it.
+
+### `restore`
+
+Preview which memories and other store data would change if you restored
+a snapshot. A person or an agent can run the preview. Add one memory to the
+temporary store after taking the snapshot, then replace `SNAPSHOT_NAME` with
+the full name ending in `-before-sensor`.
+
+```sh
+stashpad save greenhouse-sensor --kind fact --source-type user --source-ref demo \
+  --text "The greenhouse sensor logs every ten minutes."
+stashpad restore SNAPSHOT_NAME
+```
+
+Preview output from the example run follows.
+
+```text
+Restoring 2026-12-05T11-28-08-373Z-before-sensor would:
+  remove       greenhouse-sensor (saved after the snapshot; kept in the safety snapshot)
+The current state is snapshotted first, so this can be undone.
+Nothing changed. Run again with --yes to do it.
+```
+
+After reviewing the preview, a person can run `stashpad restore SNAPSHOT_NAME --yes`
+to replace the live store data with the snapshot's contents. Stashpad saves
+the current state first. The result names the safety snapshot to use if you
+need to undo the restore.
+
+See also [snapshots](#snapshots) and [the update guide](UPDATING.md).
+
+### `migrate`
+
+Check what would change to bring a store up to the format supported by the
+installed version of Stashpad. A person or an agent can run the dry run,
+which writes nothing. The freshly created example store is already current.
+
+```sh
+stashpad migrate --dry-run
+```
+
+```text
+Store format 1 -> 1 (dry run, nothing written)
+Already up to date.
+```
+
+When the dry run reports work to do, a person can review the plan and any
+reported problems before running `stashpad migrate`. Applying a format upgrade
+creates a snapshot before changing the store.
+
+See also [snapshot](#snapshot) and [the update guide](UPDATING.md).
