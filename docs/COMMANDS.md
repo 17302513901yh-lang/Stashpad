@@ -1,7 +1,8 @@
 # Command reference
 
-This page covers finding and inspecting memories, snapshots, and migration. Run
-`stashpad --help` for all commands or `stashpad help <command>` for its flags.
+This page covers finding and inspecting memories, reviewing proposals, and
+working with snapshots and store formats. Run `stashpad --help` for all commands
+or `stashpad help <command>` for its flags.
 
 ## Try the examples
 
@@ -175,6 +176,103 @@ Stashpad memories that match this request:
 ```
 
 See also [search](#search) and [prompt hooks](HOOKS.md).
+
+## Review memory proposals
+
+Use the [temporary store above](#try-the-examples). These examples follow two
+agent proposals through the review queue. The output uses `<store>` for the
+temporary directory. Timestamps show when the example ran.
+
+### `review`
+
+List proposals waiting for a person's decision, including requests to end an
+existing memory. A person or an agent can read the queue. Review can flag
+possible conflicts with stored memories.
+
+```sh
+stashpad save soil-check --kind fact --source-type agent --source-ref demo \
+  --text "The plant log records soil moisture each morning."
+stashpad save watering-day --kind fact --source-type agent --source-ref demo \
+  --text "The greenhouse is watered on Mondays."
+stashpad review
+```
+
+The two proposals appear at the end of the output.
+
+```text
+soil-check  fact  from agent: demo  The plant log records soil moisture each morning.
+watering-day  fact  from agent: demo  The greenhouse is watered on Mondays.
+```
+
+See also [accept](#accept) and [reject](#reject).
+
+### `accept`
+
+A person accepts a proposal by its queue ID. A new memory becomes searchable
+after acceptance. Accepting a replacement ends the memory it supersedes.
+
+```sh
+stashpad accept soil-check
+```
+
+```text
+Accepted soil-check into the store: <store>/soil-check.md
+```
+
+See also [review](#review) for the queue and [forget](#forget) for ending requests.
+
+### `reject`
+
+A person rejects a proposal by its queue ID. Stashpad moves it out of the queue
+and keeps a copy for the record. `--reason` records why it was rejected.
+
+```sh
+stashpad reject watering-day --reason "The schedule is unconfirmed."
+```
+
+```text
+Rejected watering-day. Kept for the record in <store>/rejected/watering-day.md
+```
+
+See also [audit](#audit) to inspect recorded decisions.
+
+### `forget`
+
+Queue a request to end a memory and give the reason. A person or an agent can
+request this. The memory stays current until a person accepts the ending
+request using its `forget-<id>` queue ID. The ended memory keeps its history.
+
+```sh
+stashpad forget soil-check --reason "The sensor was retired." --source-ref demo
+stashpad accept forget-soil-check
+```
+
+```text
+Asked for soil-check to end. Accept it with: stashpad accept forget-soil-check
+Ended soil-check. It stays in the store with its end date.
+```
+
+See also [list](#list) with `--all` to include ended memories.
+
+### `audit`
+
+Read recorded changes, including review decisions. A person or an agent can
+read the log. Give a memory ID to see its entries and related ending requests.
+`--limit` bounds the number of entries returned.
+
+```sh
+stashpad audit soil-check
+```
+
+```text
+2026-12-05T15:05:22.756Z  queued  soil-check  from agent: demo
+2026-12-05T15:05:23.643Z  saved  soil-check  from agent: demo
+2026-12-05T15:05:23.649Z  accepted  soil-check  from agent: demo
+2026-12-05T15:05:24.285Z  queued  forget-soil-check  from user: demo  reason: The sensor was retired.
+2026-12-05T15:05:24.861Z  forgotten  forget-soil-check  reason: The sensor was retired.
+```
+
+See also [history](#history) for the chain of replacement memories.
 
 ## Snapshots and migration
 

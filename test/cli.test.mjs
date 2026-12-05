@@ -249,6 +249,7 @@ test("the command reference covers its documented command groups (#49)", async (
   const names = new Set([...reference.matchAll(/^### `([a-z-]+)`$/gm)].map((match) => match[1]));
   const expected = [
     "get", "history", "list", "search", "entities", "about", "misses", "duplicates", "recall",
+    "review", "accept", "reject", "forget", "audit",
     "snapshot", "snapshots", "restore", "migrate",
   ];
   for (const name of expected) {
