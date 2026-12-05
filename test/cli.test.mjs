@@ -313,11 +313,11 @@ test("a wrong option value is a usage error, a store problem stays 1", async () 
 test("number options accept plain digits only, not what Number() coerces", async () => {
   const dir = freshDir();
   const cases = [
-    [["ui", "--port", "", "--dir", dir], /--port must be a whole number/],
-    [["ui", "--port", "1e1", "--dir", dir], /--port must be a whole number/],
-    [["search", "x", "--limit", "0x5", "--dir", dir], /--limit must be a whole number/],
-    [["entities", "--limit", " 3 ", "--dir", dir], /--limit must be a whole number/],
-    [["brief", "--max-chars", "1e3", "--dir", dir], /--max-chars must be a whole number/],
+    [["ui", "--port", "", "--dir", dir], /--port must be a whole number from 0 to 65535, not ""\./],
+    [["ui", "--port", "1e1", "--dir", dir], /--port must be a whole number from 0 to 65535, not "1e1"\./],
+    [["search", "x", "--limit", "0x5", "--dir", dir], /--limit must be a whole number from 1 to 100, not "0x5"\./],
+    [["entities", "--limit", " 3 ", "--dir", dir], /--limit must be a whole number from 1 to 500, not " 3 "\./],
+    [["brief", "--max-chars", "1e3", "--dir", dir], /--max-chars must be a whole number from 300 to 20000, not "1e3"\./],
     [["handoff", "leave", "--text", "hi", "--expires-days", "1e1", "--dir", dir], /--expires-days must be a whole number from 1 to 90, not "1e1"\./],
   ];
   for (const [args, message] of cases) {
@@ -330,14 +330,14 @@ test("number options accept plain digits only, not what Number() coerces", async
 test("a negative number gets the option's range, not Node's ambiguous-argument text (#122)", async () => {
   const dir = freshDir();
   const cases = [
-    [["search", "pnpm", "--limit", "-1", "--dir", dir], "--limit must be a whole number from 1 to 100"],
-    [["entities", "--limit", "-1", "--dir", dir], "--limit must be a whole number from 1 to 500"],
-    [["audit", "--limit", "-1", "--dir", dir], "audit --limit must be a whole number from 1 to 10000"],
-    [["shown", "--limit", "-3", "--dir", dir], "--limit must be a whole number from 1 to 1000"],
-    [["ui", "--port", "-5", "--dir", dir], "--port must be a whole number from 0 to 65535"],
-    [["brief", "--max-chars", "-300", "--dir", dir], "--max-chars must be a whole number from 300 to 20000"],
+    [["search", "pnpm", "--limit", "-1", "--dir", dir], "--limit must be a whole number from 1 to 100, not \"-1\"."],
+    [["entities", "--limit", "-1", "--dir", dir], "--limit must be a whole number from 1 to 500, not \"-1\"."],
+    [["audit", "--limit", "-1", "--dir", dir], "audit --limit must be a whole number from 1 to 10000, not \"-1\"."],
+    [["shown", "--limit", "-3", "--dir", dir], "--limit must be a whole number from 1 to 1000, not \"-3\"."],
+    [["ui", "--port", "-5", "--dir", dir], "--port must be a whole number from 0 to 65535, not \"-5\"."],
+    [["brief", "--max-chars", "-300", "--dir", dir], "--max-chars must be a whole number from 300 to 20000, not \"-300\"."],
     [["handoff", "leave", "--text", "hi", "--expires-days", "-1", "--dir", dir], "--expires-days must be a whole number from 1 to 90, not \"-1\"."],
-    [["search", "pnpm", "--limit", "-1.5", "--dir", dir], "--limit must be a whole number from 1 to 100"],
+    [["search", "pnpm", "--limit", "-1.5", "--dir", dir], "--limit must be a whole number from 1 to 100, not \"-1.5\"."],
   ];
   for (const [args, message] of cases) {
     const { io, err } = harness();
@@ -352,6 +352,30 @@ test("a negative number gets the option's range, not Node's ambiguous-argument t
   const text = harness();
   assert.equal(await run(["search", "x", "--text", "-1", "--dir", dir], text.io), 2);
   assert.match(text.err.join("\n"), /ambiguous/, "only number options are joined");
+});
+
+
+test("refused positive numbers are named in all six range errors (#157)", async () => {
+  const dir = freshDir();
+  const cases = [
+    [["search", "x", "--limit", "500", "--dir", dir],
+      '--limit must be a whole number from 1 to 100, not "500".'],
+    [["shown", "--limit", "-3", "--dir", dir],
+      '--limit must be a whole number from 1 to 1000, not "-3".'],
+    [["entities", "--limit", "9999", "--dir", dir],
+      '--limit must be a whole number from 1 to 500, not "9999".'],
+    [["audit", "--limit", "0", "--dir", dir],
+      'audit --limit must be a whole number from 1 to 10000, not "0".'],
+    [["brief", "--max-chars", "10", "--dir", dir],
+      '--max-chars must be a whole number from 300 to 20000, not "10".'],
+    [["ui", "--port", "99999", "--dir", dir],
+      '--port must be a whole number from 0 to 65535, not "99999".'],
+  ];
+  for (const [args, message] of cases) {
+    const { io, err } = harness();
+    assert.equal(await run(args, io), 2, args.join(" "));
+    assert.equal(err.join("\n"), `${message}\nRun "stashpad --help" for all commands.`, args.join(" "));
+  }
 });
 
 test("--help prints usage and exits 0", async () => {

@@ -64,7 +64,7 @@ test("shown refuses a non-digit --limit even when the log is empty", async () =>
   const err = [];
   const io = { stdout: () => {}, stderr: (s) => err.push(s), env: {}, cwd: tmpdir(), readStdin: async () => "" };
   assert.equal(await run(["shown", "--limit", "abc", "--dir", dir], io), 2);
-  assert.match(err.join("\n"), /--limit must be a whole number from 1 to 1000/);
+  assert.match(err.join("\n"), /--limit must be a whole number from 1 to 1000, not \"abc\"\./);
   assert.equal(await run(["shown", "--limit", "5", "--dir", dir], io), 0);
 });
 
