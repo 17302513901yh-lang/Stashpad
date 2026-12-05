@@ -8,13 +8,13 @@
     "url": "https://github.com/laaielichter/stashpad",
     "source": "github"
   },
-  "version": "0.6.3",
+  "version": "0.6.4",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "stashpad",
-      "version": "0.6.3",
+      "version": "0.6.4",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

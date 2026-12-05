@@ -1,6 +1,6 @@
 {
   "name": "stashpad",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "description": "Local, readable memory for AI agents: Markdown files with sources, dates and a review queue, checked against the code with stashpad verify.",
   "license": "MIT",
   "keywords": ["memory", "mcp", "local-first"]

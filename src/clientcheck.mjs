@@ -62,7 +62,10 @@ export function checkClientLaunch({ dir = null, bin = binPath(), nodePath = proc
     child.stderr.on("data", (d) => (err += d));
     child.stdout.on("data", (d) => {
       out += d;
-      for (const line of out.split("\n")) {
+      // Only whole lines count: a chunk can end in the middle of a message.
+      const lines = out.split("\n");
+      out = lines.pop();
+      for (const line of lines) {
         if (!line.trim()) continue;
         let msg;
         try {
@@ -74,7 +77,6 @@ export function checkClientLaunch({ dir = null, bin = binPath(), nodePath = proc
         if (msg.id === 2 && msg.result?.tools) finish({ ok: true, tools: msg.result.tools.length, detail: `answered with ${msg.result.tools.length} tools` });
         if (msg.error) finish({ ok: false, tools: 0, detail: `the server answered with an error: ${msg.error.message}`, fix: "See the error output below." });
       }
-      out = out.slice(out.lastIndexOf("\n") + 1);
     });
     child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "stashpad-doctor", version: "1" } } })}\n`);
     child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
