@@ -1,5 +1,6 @@
 // Command line interface for Stashpad. Returns an exit code; never calls process.exit itself.
 import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 import { KINDS, TRUST_BY_SOURCE, isValidDay, parseMemory } from "./memory-format.mjs";
 import { DATA_LABEL, MAX_WAITING, defuse, defuseValues, fence, findInstructionLikeText } from "./security.mjs";
@@ -48,6 +49,7 @@ import {
   queueForget,
   readAudit,
   readMemory,
+  readPending,
   rejectPending,
   saveMemory,
   todayIso,
@@ -91,7 +93,7 @@ export const USAGE = `Usage:
   stashpad unanchor <id> [<path...>]      remove anchors (all of them without paths)
   stashpad anchors [--changed] [--json]   anchored memories and whether their files changed, moved or are gone
   stashpad forget <id> --reason "<why>"   ask for a memory to end (a person accepts it)
-  stashpad review [--json]
+  stashpad review [--json | --interactive (-i)]
   stashpad accept <id>
   stashpad reject <id> [--reason "<why>"]
   stashpad audit [<id>] [--limit N] [--json]
@@ -184,6 +186,7 @@ const OPTIONS = {
   open: { type: "boolean" },
   all: { type: "boolean" },
   json: { type: "boolean" },
+  interactive: { type: "boolean", short: "i" },
   dir: { type: "string" },
   label: { type: "string" },
   "dry-run": { type: "boolean" },
@@ -230,6 +233,31 @@ const OPTIONS = {
   strict: { type: "boolean" },
 };
 
+function openPrompt() {
+  const lines = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
+  let closed = false;
+  lines.once("close", () => { closed = true; });
+  lines.on("SIGINT", () => lines.close());
+  return {
+    ask: (question) => new Promise((resolve) => {
+      if (closed) {
+        resolve(null);
+        return;
+      }
+      const finish = () => {
+        process.stdout.write("\n");
+        resolve(null);
+      };
+      lines.once("close", finish);
+      lines.question(question, (answer) => {
+        lines.removeListener("close", finish);
+        resolve(answer);
+      });
+    }),
+    close: () => lines.close(),
+  };
+}
+
 export function defaultIo() {
   return {
     stdout: (s) => process.stdout.write(`${s}\n`),
@@ -237,6 +265,7 @@ export function defaultIo() {
     env: process.env,
     cwd: process.cwd(),
     stdinIsTTY: process.stdin.isTTY === true,
+    openPrompt,
     readStdin: () =>
       new Promise((resolve, reject) => {
         let data = "";
@@ -381,7 +410,7 @@ export const COMMAND_HELP = {
     "  stashpad mcp                 serve the nine agent tools over stdio (for MCP clients)",
     "  stashpad mcp --http [--port N]       the same agent tools over HTTP, on this computer only, with a bearer token (docs/HTTP.md)",
   ],
-  review: ["  stashpad review [--json]"],
+  review: ["  stashpad review [--json | --interactive (-i)]"],
   accept: ["  stashpad accept <id>"],
   reject: ["  stashpad reject <id> [--reason \"<why>\"]"],
   export: [
@@ -559,14 +588,76 @@ function cmdReview(io, dir, values) {
     const replaces = row.supersedes ? `  replaces ${row.supersedes}` : "";
     const flag = row.flagged ? "  [check: reads like an instruction]" : "";
     io.stdout(`${row.id}  ${row.kind}  from ${row.source_type}: ${defuse(row.source_ref)}${replaces}  ${defuse(row.summary)}${flag}`);
-    const asked = requestedFor(dir, row.id);
-    if (asked.length) io.stdout(`    files (read and anchored on accept): ${asked.join(", ")}`);
-    for (const conflict of row.conflicts ?? []) {
-      const effect = conflict.would_end ? " (accepting it ends that one)" : "";
-      io.stdout(`    may conflict with ${conflict.id}${effect}`);
-    }
+    showReviewDetails(io, dir, row);
   }
   return 0;
+}
+
+function showReviewDetails(io, dir, row) {
+  const asked = requestedFor(dir, row.id);
+  if (asked.length) io.stdout(`    files (read and anchored on accept): ${defuse(asked.join(", "))}`);
+  for (const conflict of row.conflicts ?? []) {
+    const effect = conflict.would_end ? " (accepting it ends that one)" : "";
+    io.stdout(`    may conflict with ${conflict.id}${effect}`);
+  }
+}
+
+async function cmdInteractiveReview(io, dir, values) {
+  if (values.json) return usageError(io, "review --interactive cannot be used with --json.");
+  if (!io.stdinIsTTY) {
+    return usageError(io, 'review --interactive requires a terminal. Use "stashpad accept", "stashpad reject" or "stashpad ui".');
+  }
+  const { rows, skipped } = listPending(dir);
+  for (const item of skipped) io.stderr(defuse(`skipped ${item.file}: ${item.reason}`));
+  if (rows.length === 0) {
+    io.stdout("Nothing waiting for review.");
+    return 0;
+  }
+
+  const prompt = io.openPrompt();
+  let accepted = 0;
+  let rejected = 0;
+  let skippedCount = 0;
+  let failed = 0;
+  try {
+    review: for (const { id } of rows) {
+      try {
+        const memory = readPending(dir, id);
+        const replaces = memory.supersedes ? `  replaces ${memory.supersedes}` : "";
+        const flag = memory.flagged ? "  [check: reads like an instruction]" : "";
+        io.stdout(defuse(`${id}  ${memory.kind}  from ${memory.source_type}: ${memory.source_ref}${replaces}${flag}`));
+        io.stdout(fence(memory.text.trimEnd()));
+        showReviewDetails(io, dir, memory);
+
+        let choice;
+        do {
+          const answer = await prompt.ask("[a]ccept  [r]eject  [s]kip  [q]uit > ");
+          if (answer === null) break review;
+          choice = answer.trim().toLowerCase();
+        } while (!["a", "r", "s", "q"].includes(choice));
+
+        if (choice === "q") break;
+        if (choice === "a") {
+          cmdAccept(io, dir, id, {});
+          accepted++;
+        } else if (choice === "r") {
+          const reason = await prompt.ask("Reason (optional) > ");
+          if (reason === null) break;
+          cmdReject(io, dir, id, { reason: reason.trim() || null });
+          rejected++;
+        } else {
+          skippedCount++;
+        }
+      } catch (error) {
+        io.stderr(defuse(`Error reviewing ${id}: ${error.message}`));
+        failed++;
+      }
+    }
+  } finally {
+    prompt.close();
+  }
+  io.stdout(`${accepted} accepted, ${rejected} rejected, ${skippedCount} skipped${failed ? `, ${failed} failed` : ""}.`);
+  return failed ? 1 : 0;
 }
 
 // Commands that change the store: with --json they print exactly one object,
@@ -1292,6 +1383,9 @@ export async function run(argv, givenIo = defaultIo()) {
   }
 
   const [command, id] = positionals;
+  if (values.interactive && command !== "review") {
+    return usageError(io, "--interactive is only available for stashpad review.");
+  }
   // `stashpad help` is not a store command: it needs no store, so it is
   // handled here, before the store is located (#77).
   if (command === "help") {
@@ -1565,6 +1659,10 @@ export async function run(argv, givenIo = defaultIo()) {
         await serveMcp({ dir, input: process.stdin, output: process.stdout });
         return 0;
       case "review":
+        if (values.interactive) {
+          if (id) return usageError(io, "review --interactive takes no arguments.");
+          return await cmdInteractiveReview(io, dir, values);
+        }
         return cmdReview(io, dir, values);
       case "accept":
         if (!id) return usageError(io, "accept needs an id, for example: stashpad accept agent-note");
