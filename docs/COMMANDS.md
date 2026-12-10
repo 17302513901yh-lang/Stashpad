@@ -374,14 +374,16 @@ the [setup](#try-the-examples) above (the command prints its full path).
 
 Write a memory with its kind, where it came from and when it became true.
 `--supersedes` ends an earlier memory without deleting it. Newly saved
-memories are confirmed on the day they are saved.
+memories are confirmed on the day they are saved. The setup above already
+created `backup-v1`, so this example uses a fresh id; saving an existing id
+again reports that the memory already exists.
 
 ```sh
-stashpad save backup-v1 --kind decision --source-type user --source-ref demo --valid-from 2026-01-01 --text "Backups use plain CSV."
+stashpad save backup-v3 --kind decision --source-type user --source-ref demo --valid-from 2026-01-03 --text "Backups use nightly snapshots."
 ```
 
 ```text
-Saved backup-v1 to <store>/backup-v1.md
+Saved backup-v3 to <store>/backup-v3.md
 ```
 
 See also [decide](#decide) for a decision with its reason and rejected options,
@@ -409,12 +411,15 @@ decision.
 Pin a memory so every session sees it. This writes to the store and is for a
 person only; at most 12 memories can be pinned.
 
+The id must be a current memory: the setup's `backup-v1` was superseded by
+`backup-v2`, so this example pins `backup-v2`.
+
 ```sh
-stashpad pin backup-v1
+stashpad pin backup-v2
 ```
 
 ```text
-Pinned backup-v1 (1 pinned).
+Pinned backup-v2 (1 pinned).
 ```
 
 See also [pins](#pins), [unpin](#unpin) and [anchor](#anchor).
@@ -425,11 +430,11 @@ Remove a memory from the pinned few. This writes to the store and is for a
 person only. The memory itself is left as it was.
 
 ```sh
-stashpad unpin backup-v1
+stashpad unpin backup-v2
 ```
 
 ```text
-Unpinned backup-v1 (0 pinned).
+Unpinned backup-v2 (0 pinned).
 ```
 
 See also [pin](#pin) and [pins](#pins).
@@ -437,14 +442,16 @@ See also [pin](#pin) and [pins](#pins).
 ### `pins`
 
 List the memories every session sees, or say that none are pinned. This only
-reads the store and can be run by a person or an agent.
+reads the store and can be run by a person or an agent. The output below is the
+state right after the [pin](#pin) example and before [unpin](#unpin); run it at
+that point to see the pinned memory.
 
 ```sh
 stashpad pins
 ```
 
 ```text
-backup-v1
+backup-v2
 ```
 
 With nothing pinned:
@@ -462,11 +469,11 @@ re-anchors its files; a person or an agent can run it. A memory saved today
 is already confirmed, so confirming it again reports that.
 
 ```sh
-stashpad confirm backup-v1
+stashpad confirm backup-v2
 ```
 
 ```text
-backup-v1 was already confirmed today.
+backup-v2 was already confirmed today.
 ```
 
 See also [anchor](#anchor) for the file links this refreshes and
@@ -479,11 +486,11 @@ they change. This writes to the store and is for a person only. Paths are
 relative to the project root.
 
 ```sh
-stashpad anchor backup-v1 README.md
+stashpad anchor backup-v2 README.md
 ```
 
 ```text
-Anchored backup-v1 to: README.md. Recall, the brief and lint now say when these change.
+Anchored backup-v2 to: README.md. Recall, the brief and lint now say when these change.
 ```
 
 See also [anchors](#anchors), [unanchor](#unanchor) and [confirm](#confirm).
@@ -495,11 +502,11 @@ remove all of them. This writes to the store and is for a person only; no
 memory or file is deleted.
 
 ```sh
-stashpad unanchor backup-v1 README.md
+stashpad unanchor backup-v2 README.md
 ```
 
 ```text
-Removed README.md from backup-v1.
+Removed README.md from backup-v2.
 ```
 
 See also [anchor](#anchor) and [anchors](#anchors).
@@ -508,14 +515,16 @@ See also [anchor](#anchor) and [anchors](#anchors).
 
 List anchored memories and whether their files changed, moved or are gone.
 This only reads the store and can be run by a person or an agent. `same` means
-the file still matches what was seen when the anchor was set.
+the file still matches what was seen when the anchor was set. The output below
+is the state right after the [anchor](#anchor) example and before
+[unanchor](#unanchor); run it at that point to see the anchored memory.
 
 ```sh
 stashpad anchors
 ```
 
 ```text
-backup-v1
+backup-v2
     same          README.md
 ```
 
