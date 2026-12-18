@@ -631,3 +631,170 @@ Cancelled ho-20261215-011821-d716.
 
 See also [handover](#handover) for a note that goes through review and
 [recall](#recall) for the memories an agent sees at the start of a session.
+
+## Store safety
+
+These commands move memories into and out of the store, end duplicate
+memories, and seal the whole store at rest. Use the [temporary store
+above](#try-the-examples). Paths below use `<store>` for `STASHPAD_DIR`, so the
+examples do not depend on where the store lives. `merge` is a person-only
+command; the rest can run from a person or an agent, except `decrypt` and the
+`--restore` form of `import`, which a person confirms.
+
+### `merge`
+
+Keep one memory and end the others, so a single current memory remains. A
+person only. Nothing is deleted: each ended memory keeps its history and is
+still listed by `list --all` and included by `export --all`. Give the ID to
+keep first, then one or more IDs to end.
+
+```sh
+stashpad merge backup-v2 backup-copy
+```
+
+```text
+Kept backup-v2; ended backup-copy. Their history stays in the store.
+```
+
+See also [duplicates](#duplicates) to find near-copies worth merging and
+[forget](#forget) to ask for a single memory to end.
+
+### `import`
+
+Queue memories from an export for review. The file can be JSON Lines (one
+memory per line) or plain text. Nothing becomes searchable until a person
+accepts it through [review](#review). `--source-ref` records where the lines
+came from.
+
+```sh
+stashpad import <store>/incoming.jsonl --format jsonl --source-ref import-demo
+```
+
+```text
+Queued 1 memories for review from <store>/incoming.jsonl. Nothing is searchable until a person accepts them (stashpad review).
+```
+
+`import <backup.json> --restore` is a different command: it puts a full backup
+from `export --format full` back exactly as it was, with no review queue. A
+person only. Without `--yes` it only previews the changes:
+
+```sh
+stashpad import <store>/full-backup.json --restore
+```
+
+```text
+Backup from 2026-12-18T01:13:02.557Z (stashpad 0.6.4): 2 memories.
+  memories   would add 0, 2 already here and the same
+  pins       would add 0
+  anchors    would add file anchors for 0 memory/memories
+  links      would add 0
+  synonyms   none
+Memories go in as they are in the backup: no review queue, their own dates. Nothing changed. Run again with --yes to do it.
+```
+
+See also [export](#export) to make either kind of file and
+[accept](#accept) to approve the queued memories.
+
+### `export`
+
+Write memories out. With no format it prints JSON Lines for the current
+memories to stdout; `--all` includes ended ones. `--format markdown` writes a
+readable copy. `--out` sends the result to a file instead of stdout.
+
+```sh
+stashpad export --format jsonl --out <store>/memories.jsonl
+```
+
+```text
+Exported 2 memories to <store>/memories.jsonl
+```
+
+`--format full` is the lossless form: every memory with all its fields, plus
+pins, anchors, links and synonyms, in one JSON file that
+[`import --restore`](#import) can put back.
+
+```sh
+stashpad export --format full --out <store>/full-backup.json
+```
+
+```text
+Backed up 2 memories (current and ended) with pins, anchors and links to <store>/full-backup.json. Put it back with: stashpad import <store>/full-backup.json --restore
+```
+
+`--format obsidian`, `--format claude-memory` and `--format cursor-mdc` write
+plain Markdown files into a folder for another tool; they are export only and
+cannot be imported back as memories.
+
+```sh
+stashpad export --format obsidian --out <store>/notes
+```
+
+```text
+Exported 1 memories as 2 file(s) to <store>/notes (obsidian).
+```
+
+See also [import](#import) and [snapshot](#snapshot) for a local copy kept inside the store.
+
+### `encrypt`
+
+Seal the whole store, snapshots included, so the memories are encrypted at
+rest. Optional. Set `STASHPAD_PASSPHRASE` (or `STASHPAD_KEY_FILE`) first; other
+commands then refuse to open the store until it is decrypted again.
+
+```sh
+export STASHPAD_PASSPHRASE="a passphrase you can remember"
+stashpad encrypt
+```
+
+```text
+Encrypted the store (2 files sealed, snapshots included).
+Keep the passphrase safe. Without it nobody can read these memories, not even you.
+```
+
+See also [decrypt](#decrypt) to open it again and [export](#export) for a
+plain-text copy to keep elsewhere.
+
+### `decrypt`
+
+Turn an encrypted store back into plain files. A person confirms with `--yes`
+because the store becomes readable on disk again. The passphrase must match
+the one used by `encrypt`.
+
+```sh
+stashpad decrypt --yes
+```
+
+```text
+Decrypted the store (2 files are plain text again).
+```
+
+See also [encrypt](#encrypt).
+
+### `contract`
+
+Print the contract of the agent tools Stashpad exposes, with the required
+arguments of each tool and a hash of the whole contract. A person or an agent
+can read it. `--json` prints the same information as JSON. The hash lets a
+client detect a change in the tool interface.
+
+```sh
+stashpad contract
+```
+
+```text
+Stashpad 0.6.4, store format 1
+stashpad_search(as_of, cursor, explain, kind, limit, max_chars, query)  required: query
+stashpad_get(depth, id, ids, verify)  required:
+stashpad_recent(cursor, limit, stats, verify)  required:
+stashpad_save(files, id, kind, rejected, source_ref, supersedes, text, why)  required: id, kind, source_ref, text
+stashpad_about(depth, name)  required: name
+stashpad_forget(id, reason)  required: id, reason
+stashpad_handoff(action, from, id, text)  required: action
+stashpad_feedback(id, note, signal)  required: id, signal
+stashpad_timeline(around, cursor, days, limit, since, until)  required:
+hash <sha256 of the contract>
+```
+
+The version and hash change as the tool set changes, so the exact values in
+your output will differ. `--json` gives the same data in a machine-readable
+form.
