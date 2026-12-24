@@ -252,6 +252,8 @@ test("the command reference covers its documented command groups (#49)", async (
     "review", "accept", "reject", "forget", "audit",
     "snapshot", "snapshots", "restore", "migrate",
     "merge", "import", "export", "encrypt", "decrypt", "contract",
+    "setup", "where", "doctor", "brief", "shown", "synonym", "lint", "feedback",
+    "hook", "hooks", "eval", "mcp", "ui",
   ];
   for (const name of expected) {
     assert.ok(names.has(name), `${name}: missing heading in docs/COMMANDS.md`);
