@@ -176,7 +176,7 @@ test("listMemories keeps its ambient default but honors an explicit environment"
     assert.equal(listMemories(dir, options).rows[0].summary, text);
     assert.deepEqual(listMemories(dir, { ...options, kinds: ["task"] }).rows, []);
   `], {
-    env: { STASHPAD_PASSPHRASE: PASS }, encoding: "utf8", timeout: 30000,
+    env: { ...ZONE, STASHPAD_PASSPHRASE: PASS }, encoding: "utf8", timeout: 30000,
     input: JSON.stringify({ dir, pass: PASS, text: TEXT }),
   });
   assert.ifError(child.error);
