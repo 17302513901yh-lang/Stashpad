@@ -18,7 +18,7 @@ import { rankedSearch } from "../src/rank.mjs";
 import { recall } from "../src/recall.mjs";
 import { parseSpec, repoFacts, versionAgrees } from "../src/repofacts.mjs";
 import { readShown } from "../src/shown.mjs";
-import { acceptPending, listPending, readMemory, saveMemory } from "../src/store.mjs";
+import { acceptPending, listPending, readMemory, saveMemory, todayIso } from "../src/store.mjs";
 import { VERDICTS, VERIFY_FACTORS, checkOne, proposeCorrections, replacePath, verifyStore } from "../src/verify.mjs";
 
 const hasGit = gitBinary() !== null;
@@ -313,7 +313,7 @@ test("verdicts: feedback counts, and an agent memory nobody confirmed for long l
   // An agent memory accepted long ago: it fades, as in search.
   saveMemory(p.dir, { id: "d", kind: "fact", text: "The staging server restarts every night at two.", sourceType: "agent", sourceRef: "t" });
   acceptPending(p.dir, "d");
-  const later = new Date(Date.now() + 400 * 86400000).toISOString().slice(0, 10);
+  const later = todayIso(new Date(Date.now() + 400 * 86400000)); // the local day, as the store counts
   const old = verifyStore(p.dir, { ids: ["d"], cwd: p.root, today: later }).results[0];
   assert.equal(old.trust_score, 45);
   assert.match(old.trust_reasons.at(-1), /^not confirmed for 40\d days: -15$/);

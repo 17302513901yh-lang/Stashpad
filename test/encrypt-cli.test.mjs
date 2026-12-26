@@ -18,6 +18,10 @@ function harness(cwd, env = {}) {
   };
 }
 
+// The child counts days in the same time zone as this process: around midnight a memory saved here
+// would otherwise start tomorrow there.
+const ZONE = process.env.TZ === undefined ? {} : { TZ: process.env.TZ };
+
 // Exercise injected io.env independently of ambient credentials, without reading
 // or changing the parent environment. The child only receives synthetic input.
 function isolatedList(cwd, env = {}, ambient = {}, args = []) {
@@ -32,7 +36,7 @@ function isolatedList(cwd, env = {}, ambient = {}, args = []) {
       readStdin: async () => "",
     });
     process.stdout.write(JSON.stringify({ code, out, err }));
-  `], { env: ambient, input: JSON.stringify({ cwd, env, args }), encoding: "utf8", timeout: 30000 });
+  `], { env: { ...ZONE, ...ambient }, input: JSON.stringify({ cwd, env, args }), encoding: "utf8", timeout: 30000 });
   assert.ifError(child.error);
   assert.equal(child.status, 0, child.stderr);
   return JSON.parse(child.stdout);
