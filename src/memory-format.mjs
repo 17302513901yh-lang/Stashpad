@@ -181,7 +181,7 @@ export function validateMemory(text, expectedId) {
 
   if (body === "") errors.push("body must contain the memory text");
 
-  return { meta, errors };
+  return { meta, body, errors };
 }
 
 // files: [{ name: "some-id.md", text: "..." }]

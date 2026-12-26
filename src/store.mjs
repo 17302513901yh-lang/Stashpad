@@ -11,7 +11,7 @@ import {
   readFileSync,
   rmSync,
 } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import {
   KINDS,
@@ -35,6 +35,7 @@ import { lstatSync } from "node:fs";
 import { StoreError } from "./errors.mjs";
 import { appendLine, moveFile, writeAtomic, writeNew } from "./fsx.mjs";
 import { withStoreLock } from "./lock.mjs";
+import { readPass, statOf } from "./readcache.mjs";
 import { keyFor, openLine, readMemoryData, sealAt, sealLine, storeAccess } from "./vault.mjs";
 import { gateReason, relatedTo, similarity } from "./gate.mjs";
 import { autoSnapshot, prepareForWrite } from "./safety.mjs";
@@ -769,6 +770,21 @@ function unreadableReason(error) {
 }
 
 // Reads every valid memory in the store folder. Files that break the format go to skipped.
+// One memory file: { entry } when it is valid, else { reason }. An entry can be shared between calls,
+// so it is frozen: a change to a memory goes through its file.
+function readOne(dir, name, access) {
+  const id = name.slice(0, -".md".length);
+  let text;
+  try {
+    text = readMemoryData(dir, join(dir, name), access);
+  } catch (error) {
+    return { reason: unreadableReason(error) };
+  }
+  const { meta, body, errors } = validateMemory(text, id);
+  if (errors.length > 0) return { reason: errors[0] };
+  return { entry: Object.freeze({ id, meta: Object.freeze(meta), body }) };
+}
+
 function readAll(dir, env = process.env) {
   const entries = [];
   const skipped = [];
@@ -778,27 +794,21 @@ function readAll(dir, env = process.env) {
   // that cannot be opened is one damaged file, and the rest of the store stays usable.
   const access = storeAccess(dir, env);
   const names = readdirSync(dir).filter((name) => name.endsWith(".md")).sort();
+  // Files this process read before and that did not change are not read again (readcache.mjs).
+  const pass = access.key === null ? readPass(resolve(dir)) : null;
   for (const name of names) {
-    const id = name.slice(0, -".md".length);
-    if (isSymlink(join(dir, name))) {
+    const path = join(dir, name);
+    const info = statOf(path);
+    if (info?.isSymbolicLink()) {
       skipped.push({ file: name, reason: "symbolic link: not read" });
       continue;
     }
-    let text;
-    try {
-      text = readMemoryData(dir, join(dir, name), access);
-    } catch (error) {
-      skipped.push({ file: name, reason: unreadableReason(error) });
-      continue;
-    }
-    const { errors } = validateMemory(text, id);
-    if (errors.length > 0) {
-      skipped.push({ file: name, reason: errors[0] });
-      continue;
-    }
-    const { meta, body } = parseMemory(text);
-    entries.push({ id, meta, body });
+    const read = () => readOne(dir, name, access);
+    const { entry, reason } = pass !== null && info !== null ? pass.get(name, info, read) : read();
+    if (entry) entries.push(entry);
+    else skipped.push({ file: name, reason });
   }
+  pass?.done();
   return { entries, skipped };
 }
 
@@ -877,6 +887,7 @@ export function searchEntries(dir, query, options = {}) {
   const docs = searched.map((entry) => ({
     id: entry.id,
     text: `${entry.id.replace(/-/g, " ")} ${entry.body}`,
+    source: entry, // the split words are kept per entry, for as long as the entry itself is kept
   }));
   const synonyms = synonymMapFor(dir);
   return { searched, docs, synonyms, ranked: bm25Rank(docs, query, { synonyms }), skipped, entries };

@@ -15,6 +15,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "bench": "node scripts/bench-search.mjs",
+    "bench:store": "node scripts/bench-store.mjs",
     "test": "node --test",
     "validate-memory": "node scripts/validate-memory.mjs",
     "port": "node scripts/port-file.mjs",
