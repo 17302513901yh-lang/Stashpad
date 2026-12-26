@@ -60,6 +60,7 @@ import { cancelHandoff, claimHandoff, createHandoff, listHandoffs } from "./hand
 import { SIGNALS, giveFeedback, lint } from "./feedback.mjs";
 import { lastGiven } from "./sessions.mjs";
 import { decisionBody, decisionId, decisionWords } from "./decisions.mjs";
+import { DEFAULT_CONTEXT_CHARS, MAX_CONTEXT_CHARS, MIN_CONTEXT_CHARS, taskContext } from "./context.mjs";
 import { fixBody, fixId } from "./fixes.mjs";
 import { MAX_ERROR_CHARS, findSolved } from "./solved.mjs";
 import { hooksPaused, setHooksPaused } from "./hookswitch.mjs";
@@ -81,6 +82,7 @@ export const USAGE = `Usage:
   stashpad search <words...> [--limit N] [--max-chars N] [--all] [filters] [--explain] [--json]
       filters: --kind decision,preference  --source-type user,agent  --as-of YYYY-MM-DD (what was valid that day)
                --since YYYY-MM-DD  --until YYYY-MM-DD (on valid_from)
+  stashpad context "<task>" [--files a,b] [--max-chars N] [--json]   what to know before a task: rules, the files' memories, decisions, solved problems, within a budget
   stashpad entities [--limit N] [--json]  names, tools and files the memories talk about, most mentioned first
   stashpad about <name...> [--json]       the memories about one of them, and what is mentioned with it
   stashpad shown [--today|--since YYYY-MM-DD|--session <id>] [--json] [--clear]   what Stashpad put in front of agents: ids and sizes, never text
@@ -105,7 +107,7 @@ export const USAGE = `Usage:
   stashpad import <file> [--format jsonl|text] [--source-ref "<source>"]   queue memories from an export
   stashpad export [--format jsonl|markdown] [--all] [--out <file>]   export memories (current only; --all adds ended ones)
   stashpad eval [--json]       run the fixed checks and baselines in a temporary store
-  stashpad mcp                 serve the nine agent tools over stdio (for MCP clients)
+  stashpad mcp                 serve the ten agent tools over stdio (for MCP clients)
   stashpad ui [--port N] [--open]   review waiting memories in a page on this computer (Ctrl+C stops it)
   stashpad setup [generic|claude-code|vscode|codex|opencode|agents-md|gemini|cline]   print the settings that connect an agent to Stashpad
   stashpad setup claude-code --status-line   print the Claude Code status line setting
@@ -331,7 +333,7 @@ function nameTaken(path) {
 // The command names, kept next to the switch below. A test checks that this
 // list and the switch's case labels stay in step, so a typo can be suggested.
 export const COMMANDS = [
-  "search", "decide", "solved", "seen", "save", "get", "entities", "about", "shown", "misses",
+  "search", "context", "decide", "solved", "seen", "save", "get", "entities", "about", "shown", "misses",
   "synonym", "duplicates", "merge", "pin", "unpin", "pins", "recall", "hook",
   "hooks", "status-line", "confirm", "anchor", "unanchor", "anchors", "forget",
   "eval", "import", "setup", "where", "doctor", "brief", "handover", "handoff",
@@ -368,6 +370,7 @@ export const COMMAND_HELP = {
     "  stashpad save <id> --kind <fact|preference|decision|task> --source-type <user|agent|tool|web> --source-ref \"<where it came from>\" --text \"<the memory>\" [--valid-from YYYY-MM-DD] [--expires YYYY-MM-DD] [--supersedes <old-id>] [--files a,b]",
   ],
   get: ["  stashpad get <id> [--json]"],
+  context: ["  stashpad context \"<task>\" [--files a,b] [--max-chars N] [--json]   what to know before a task: rules, the files' memories, decisions, solved problems, within a budget"],
   entities: ["  stashpad entities [--limit N] [--json]  names, tools and files the memories talk about, most mentioned first"],
   about: ["  stashpad about <name...> [--json]       the memories about one of them, and what is mentioned with it"],
   shown: ["  stashpad shown [--today|--since YYYY-MM-DD|--session <id>] [--json] [--clear]   what Stashpad put in front of agents: ids and sizes, never text"],
@@ -423,7 +426,7 @@ export const COMMAND_HELP = {
   migrate: ["  stashpad migrate [--dry-run]         bring the store to the current format (snapshot first)"],
   contract: ["  stashpad contract [--json]           show the agent tool contract and its hash"],
   mcp: [
-    "  stashpad mcp                 serve the nine agent tools over stdio (for MCP clients)",
+    "  stashpad mcp                 serve the ten agent tools over stdio (for MCP clients)",
     "  stashpad mcp --http [--port N]       the same agent tools over HTTP, on this computer only, with a bearer token (docs/HTTP.md)",
   ],
   review: ["  stashpad review [--json | --interactive (-i)]"],
@@ -587,6 +590,23 @@ async function cmdDecide(io, dir, words, values) {
     io.stdout("Tip: give it a name you can remember with --id <id>.");
   }
   return code;
+}
+
+// What to know before a task, within a budget.
+function cmdContext(io, dir, words, values) {
+  const task = words.join(" ").trim();
+  if (!task) return usageError(io, 'context needs the task, for example: stashpad context "add a retry to the upload" --files src/upload.ts');
+  let maxChars = DEFAULT_CONTEXT_CHARS;
+  if (values["max-chars"] !== undefined) {
+    maxChars = Number(values["max-chars"]);
+    if (!isDigitsOnly(values["max-chars"]) || maxChars < MIN_CONTEXT_CHARS || maxChars > MAX_CONTEXT_CHARS) return usageError(io, `--max-chars must be a whole number from ${MIN_CONTEXT_CHARS} to ${MAX_CONTEXT_CHARS}`);
+  }
+  const result = taskContext(dir, task, { files: csv(values.files) ?? null, maxChars, cwd: io.cwd });
+  const ids = Object.values(result.sections).flat().map((row) => row.id);
+  if (ids.length > 0) logShown(dir, { event: "cli context", ids, chars: result.chars });
+  if (values.json) io.stdout(JSON.stringify(defuseValues(result)));
+  else io.stdout(fence(result.text));
+  return 0;
 }
 
 // A solved problem with a fixed body layout (docs/FORMAT.md): the problem, its cause, what fixed it, what did not.
@@ -1473,6 +1493,8 @@ export async function run(argv, givenIo = defaultIo()) {
     switch (command) {
       case "search":
         return cmdSearch(io, dir, positionals.slice(1), values);
+      case "context":
+        return cmdContext(io, dir, positionals.slice(1), values);
       case "decide":
         return await cmdDecide(io, dir, positionals.slice(1), values);
       case "solved":

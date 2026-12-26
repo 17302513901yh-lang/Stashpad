@@ -17,6 +17,17 @@
       ]
     },
     {
+      "name": "stashpad_context",
+      "required": [
+        "task"
+      ],
+      "arguments": [
+        "files",
+        "max_chars",
+        "task"
+      ]
+    },
+    {
       "name": "stashpad_get",
       "required": [],
       "arguments": [
@@ -117,5 +128,5 @@
       ]
     }
   ],
-  "hash": "f4aa947711827449dca5cf3efc4b201d89be427f1d3bbaacacd9f968c7e422f1"
+  "hash": "010002278aaa8e4ef4c18eefc7e039c2ed8a433bab569db44e56555388ba38a6"
 }

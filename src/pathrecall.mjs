@@ -45,7 +45,7 @@ export function projectPath(root, cwd, file) {
 }
 
 // Does an anchored path cover this file? The file itself, or a folder ("src/billing/") above it.
-const covers = (anchor, path) => anchor === path || (anchor.endsWith("/") && path.startsWith(anchor));
+export const covers = (anchor, path) => anchor === path || (anchor.endsWith("/") && path.startsWith(anchor));
 
 // Returns { text, hits, path }: a short block naming the current memories anchored to the file
 // (decisions first, a memory about the file itself before one about a folder above it), or an

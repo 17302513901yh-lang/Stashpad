@@ -5,7 +5,7 @@ Stashpad is a Node 20 package with no dependencies. One entry point (`bin/stashp
 ```mermaid
 graph LR
   bin["bin/stashpad.mjs"] --> cli["cli.mjs"]
-  cli --> mcp["mcp.mjs (9 tools, stdio)"]
+  cli --> mcp["mcp.mjs (10 tools, stdio)"]
   cli --> ui["ui.mjs (local review page)"]
   cli --> brief["brief.mjs"]
   cli --> doctor["doctor.mjs"]
@@ -55,6 +55,7 @@ graph LR
 | `readcache.mjs` | Memories this process already read, in memory only: a long-running process (the MCP server, the review page) reads a file again only when it changed. Never used for an encrypted store. |
 | `expand.mjs` | More words to look for, from the words the store uses: typing mistakes, other forms, and words written as one (Dutch, German). |
 | `fixes.mjs`, `solved.mjs` | Solved problems: the fixed layout of such a memory (problem, cause, fix, what did not work, when it holds), and finding one back from an error message. |
+| `context.mjs` | What to know before a task, within a character budget: pinned rules, the files' memories, decisions, solved problems, linked memories; what did not fit and what is no longer true is named. |
 | `security.mjs` | Secret patterns, invisible characters, instruction-like text (English and Dutch), limits. |
 | `gate.mjs` | Refuses short and near-copy agent notes; names related notes a save may replace. |
 | `safety.mjs` | Store format marker, snapshots, restore, migrate, downgrade protection. |

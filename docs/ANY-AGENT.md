@@ -3,7 +3,7 @@
 Stashpad does not depend on one model or one company. There are three ways in; use whichever your agent supports. They all read and write the same plain files.
 
 1. **Plain commands.** Any agent that can run a shell command can use `stashpad search`, `stashpad save`, `stashpad brief`, `stashpad handover` and `stashpad verify` (is each memory still true for the code as it is now). See `AGENT-GUIDE.md`.
-2. **MCP (open standard).** Any MCP client can start `stashpad mcp` over stdio and gets nine tools. Run `stashpad setup` (or `stashpad setup opencode`, `codex`, `vscode`, `claude-code`) to print the settings. Stashpad prints them and never edits your client's files.
+2. **MCP (open standard).** Any MCP client can start `stashpad mcp` over stdio and gets ten tools. Run `stashpad setup` (or `stashpad setup opencode`, `codex`, `vscode`, `claude-code`) to print the settings. Stashpad prints them and never edits your client's files.
 3. **A file the agent already reads.** `stashpad sync-agents AGENTS.md` puts a short brief between markers in `AGENTS.md`, which many agents read at the start. Run it again to refresh. Text outside the markers is not touched. That file then holds copies of your memories, so do not commit it if they are private.
 
 ## More than tools over MCP
@@ -12,7 +12,7 @@ For clients that have no hooks, the same server also offers the brief and recall
 
 - **Resources.** `resources/list` names `stashpad://brief` (the session brief), `stashpad://handoff` (previews of the open handoffs; reading it never takes one) and one `stashpad://memory/<id>` per current memory, 50 per page with `nextCursor`. `resources/read` returns them as labelled, defused data, like every tool answer. There are no subscriptions.
 - **Prompts.** `recall` (optional argument `request`) gives the brief plus the memories that clearly match the request; `handover` (optional `note`) asks the agent to leave a handoff with `stashpad_handoff`. Clients show them as slash commands.
-- **Structured answers.** For a client that asks for protocol version 2025-06-18 or later, the tools that answer with JSON (`stashpad_search`, `stashpad_get`, `stashpad_recent`, `stashpad_about`, `stashpad_feedback`, `stashpad_timeline`) declare an `outputSchema` and return the same object as `structuredContent` next to the text. Older clients get the text only.
+- **Structured answers.** For a client that asks for protocol version 2025-06-18 or later, the tools that answer with JSON (`stashpad_search`, `stashpad_context`, `stashpad_get`, `stashpad_recent`, `stashpad_about`, `stashpad_feedback`, `stashpad_timeline`) declare an `outputSchema` and return the same object as `structuredContent` next to the text. Older clients get the text only.
 - **Is it still true?** Every `stashpad_search` result and `stashpad_get` answer carries `check`: a verdict (`confirmed`, `drifted`, `broken`, `contradicted`, `unchecked`), a trust score from 0 to 100 and the finding that decided it, worked out from the code as it is now. `stashpad_get` with `verify: true` adds the evidence; `stashpad_recent` with `verify: true` verifies the whole store. See [VERIFY.md](VERIFY.md).
 - **Paging.** `stashpad_search`, `stashpad_recent` and `stashpad_timeline` return `next_cursor` when more remains; send it back as `cursor` with the same arguments. A cursor used with other arguments is refused.
 

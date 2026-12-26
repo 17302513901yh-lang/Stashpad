@@ -107,3 +107,20 @@ say how good search is on your notes. The half that was not looked at while chan
 One row got worse. When the subject is a word Stashpad has no translation for, memories in the language of the question
 about the same subject now come first, and the one in the other language drops out of the top five. A group of your own
 fixes that for your words: `stashpad synonym add warehouse magazijn`.
+
+### Context for a task: how much for how many characters
+
+`npm run eval:context` asks the same set as tasks to `stashpad context` and counts whether the one memory that is needed
+is in the block. All 300 memories together are 19,040 characters. The half that was not looked at:
+
+| Kind of task | Tasks | In it, 500 characters | In it, 1,000 | In it, 3,000 | Characters given at 3,000 (mean) |
+|---|---|---|---|---|---|
+| a whole question | 150 | 1.000 | 1.000 | 1.000 | 1,358 |
+| one typing mistake | 148 | 0.959 | 1.000 | 1.000 | 984 |
+| Dutch compound as separate words | 75 | 0.800 | 0.813 | 0.827 | 709 |
+| the other language | 90 | 0.367 | 0.522 | 0.589 | 757 |
+| nothing stored answers it (nothing given) | 12 | 1.000 | 1.000 | 1.000 | 153 |
+
+Every task here needs one memory, and the memories are short. A real task needs several, so read this as "the budget is
+spent on the right thing", not as a saving you will see in your own project. Whether an agent then does the task better
+has not been measured.

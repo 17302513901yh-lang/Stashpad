@@ -28,7 +28,7 @@ stashpad setup                  # prints the MCP settings for your agent app (ge
 stashpad doctor --client        # starts the server the way your agent app does and checks it answers
 ```
 
-Expected: `client start: the server answered with 9 tools in ... ms` and `Nothing is broken.`
+Expected: `client start: the server answered with 10 tools in ... ms` and `Nothing is broken.`
 
 Claude Code users can install the plugin instead, which also adds the hooks below: `/plugin marketplace add laaielichter/stashpad`, then `/plugin install stashpad@stashpad` (or `stashpad@reverseport` from the [ReversePort marketplace](#sister-tools)).
 
@@ -75,6 +75,7 @@ What Stashpad does **not** do: semantic search (word search finds about 2 of 3 r
 
 ```bash
 stashpad brief                  # short summary: pinned rules, newest memories, open handoff
+stashpad context "add a retry to the upload" --files src/upload.ts   # what to know before a task, within a budget
 stashpad recall "add a postgres migration"    # the few memories that clearly match a request (project first, then global)
 stashpad decide "We use Postgres" --why "several workers write at once" --rejected SQLite   # a decision with its reason
 stashpad solved "Uploads fail with EBUSY: resource busy or locked" --worked "retry the rename" --did-not-work "a longer timeout"
@@ -186,7 +187,7 @@ Quit or press Ctrl+C to stop reviewing and keep the decisions already made.
 }
 ```
 
-Nine tools: `stashpad_search`, `stashpad_get`, `stashpad_recent`, `stashpad_about`, `stashpad_save`, `stashpad_forget`, `stashpad_handoff`, `stashpad_feedback`, `stashpad_timeline`. `stashpad_save` takes optional `files` (read when a person accepts) and, for decisions, `why` and `rejected`. `stashpad_search` takes `max_chars`, `explain` and `cursor`; `stashpad_get` takes `ids` to read several memories in one call. Every search result and `get` carries `check` (is it still true for the code as it is: a verdict and a trust score); `stashpad_get` with `verify: true` adds the evidence, and `stashpad_recent` with `verify: true` verifies the whole store. The server also offers resources (`stashpad://brief`, `stashpad://handoff`, `stashpad://memory/<id>`) and the prompts `recall` and `handover`, and gives structured answers to clients on protocol version 2025-06-18 or later. More in [docs/ANY-AGENT.md](docs/ANY-AGENT.md).
+Ten tools: `stashpad_context`, `stashpad_search`, `stashpad_get`, `stashpad_recent`, `stashpad_about`, `stashpad_save`, `stashpad_forget`, `stashpad_handoff`, `stashpad_feedback`, `stashpad_timeline`. `stashpad_context` is the one to start a task with: standing rules, what is known about the files, decisions and solved problems, within a budget. `stashpad_save` takes optional `files` (read when a person accepts) and, for decisions, `why` and `rejected`. `stashpad_search` takes `max_chars`, `explain` and `cursor`; `stashpad_get` takes `ids` to read several memories in one call. Every search result and `get` carries `check` (is it still true for the code as it is: a verdict and a trust score); `stashpad_get` with `verify: true` adds the evidence, and `stashpad_recent` with `verify: true` verifies the whole store. The server also offers resources (`stashpad://brief`, `stashpad://handoff`, `stashpad://memory/<id>`) and the prompts `recall` and `handover`, and gives structured answers to clients on protocol version 2025-06-18 or later. More in [docs/ANY-AGENT.md](docs/ANY-AGENT.md).
 
 For a client that wants an address instead of a command, `stashpad mcp --http [--port N]` serves the same tools over HTTP on this computer only, with a bearer token on every request. See [docs/HTTP.md](docs/HTTP.md).
 

@@ -78,7 +78,7 @@ test("HTTP: resources, prompts and stashpad_timeline are served like over stdio"
     assert.deepEqual(Object.keys(init.json.result.capabilities), ["tools", "resources", "prompts"]);
 
     const tools = await post(server, rpc("tools/list"));
-    assert.equal(tools.json.result.tools.length, 9);
+    assert.equal(tools.json.result.tools.length, 10);
     assert.ok(tools.json.result.tools.some((t) => t.name === "stashpad_timeline"));
 
     const resources = await post(server, rpc("resources/list"));

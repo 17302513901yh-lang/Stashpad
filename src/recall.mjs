@@ -97,7 +97,7 @@ export function recallBoth(dir, prompt, {
 // How clearly one search result matches the request. Only the request's own words count (a synonym
 // is a bonus for the ranking, not a reason to recall), without function words and short words.
 // Returns { clear, rarity, terms, reason }.
-function judge(dir, hit, { short, why }) {
+export function judge(dir, hit, { short, why }) {
   const terms = hit.terms.map((t) => {
     const counted = t.kind === "exact" && t.term.length >= 4 && !isStopTerm(t.term);
     const weak = counted && isWeakTerm(t.term);

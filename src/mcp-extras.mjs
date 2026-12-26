@@ -231,6 +231,25 @@ export const OUTPUT_SCHEMAS = {
     },
     required: ["label", "searched", "results"],
   },
+  stashpad_context: {
+    type: "object",
+    properties: {
+      label,
+      text: { type: "string", description: "The context itself, one line per memory, within the budget." },
+      ids: { type: "object", description: "The memories given, per part: rules, files, task, linked, maybe." },
+      disproved: { type: "array", items: { type: "object", properties: { id: text, verdict: text, why: text }, required: ["id", "verdict"] }, description: "Memories on this task that no longer hold, and why." },
+      left_out: { type: "array", items: text, description: "Ids that matched but did not fit." },
+      files: { type: "array", items: text },
+      files_from: text,
+      open_handoffs: { type: "integer" },
+      given: { type: "integer" },
+      chars: { type: "integer" },
+      tokens_estimate: { type: "integer", description: "chars divided by four." },
+      budget: { type: "integer" },
+      store: { type: "object", description: "All current memories: how many, and how many characters." },
+    },
+    required: ["label", "text", "ids", "chars", "budget"],
+  },
   stashpad_get: {
     type: "object",
     properties: {
