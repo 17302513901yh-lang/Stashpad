@@ -10,6 +10,7 @@
 import { searchEntries, summarizeEntry, todayIso } from "./store.mjs";
 import { usePrior } from "./prior.mjs";
 import { fuzzyRank } from "./fuzzy.mjs";
+import { isFunctionTerm } from "./search.mjs";
 import { bestLine, fitBudget } from "./snippet.mjs";
 import { VERIFY_FACTORS, shortCheck, verifier } from "./verify.mjs";
 
@@ -17,6 +18,9 @@ import { VERIFY_FACTORS, shortCheck, verifier } from "./verify.mjs";
 export const MAX_VERIFIED = 100;
 
 const round = (n) => Math.round(n * 100) / 100;
+
+// How a word that is not one of the query's own came in, as explain names it.
+const KIND = { synonym: "synonym", "close spelling": "close", "part of the word": "part", compound: "compound" };
 
 // options: limit, offset, explain, maxChars, fuzzy (default true), plus the filters of store.mjs
 // (kinds, sourceTypes, asOf, since, until, includeEnded); verify: false leaves the verdicts out
@@ -94,13 +98,14 @@ export function rankedSearch(dir, query, options = {}) {
       // (or the first line is long and was cut around the match).
       ...(line.snippet !== summarizeEntry(entry).summary ? { snippet: line.snippet } : {}),
       snippet_terms: line.terms,
-      ...(fallback ? { fuzzy: true } : {}),
+      // A guess: no word asked for, and no synonym of one, is in it.
+      ...(fallback || hit.terms.every((t) => (t.exact ? isFunctionTerm(t.term) : t.note === "close spelling")) ? { fuzzy: true } : {}),
       ...(check ? { check: shortCheck(check) } : {}),
       ...(explain
         ? {
           matched: fallback ? hit.terms.map((t) => `${t.term} (fuzzy)`) : hit.matched,
           source_type: entry.meta.source_type,
-          terms: hit.terms.map((t) => ({ term: t.term, kind: fallback ? "fuzzy" : t.exact ? "exact" : "synonym", weight: t.weight, rarity: round(t.rarity), score: round(t.score) })),
+          terms: hit.terms.map((t) => ({ term: t.term, kind: fallback ? "fuzzy" : t.exact ? "exact" : KIND[t.note], weight: t.weight, rarity: round(t.rarity), score: round(t.score) })),
           word_score: round(hit.score),
           prior: { factor: use.factor, reasons: use.reasons },
           ...(check ? { verified: { factor: use.pinned ? 1 : VERIFY_FACTORS[check.verdict], trust_reasons: check.trust_reasons, evidence: check.evidence.slice(0, 5) } } : {}),

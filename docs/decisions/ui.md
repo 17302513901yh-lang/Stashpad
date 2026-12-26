@@ -21,6 +21,17 @@ what waits, where it came from, what it may conflict with, and what accepting it
 - **Same rules as the command line.** Accepting and rejecting call the same store functions, so the secret check,
   the reserved ids and the audit log all apply.
 
+## From review page to dashboard
+
+The page now also shows an overview, decisions, solved problems, what needs attention (the verdicts of
+`stashpad verify`, near copies, memories nobody confirmed), a map of linked memories and files, the timeline,
+handoffs, and what the store keeps. A proposal that replaces a memory is shown next to it, word by word.
+
+It adds two actions: confirm a memory, and ask for one to end. The request to end waits in the queue like any other,
+so the page has no shortcut the command line does not have. The rules above did not change: one server on this computer,
+a token per run, no HTML from the store, no inline scripts or styles, nothing loaded from elsewhere. The map is drawn as
+SVG by the page's own script, and the same links are listed under it for a screen reader or a keyboard.
+
 ## Limits
 
 - It is a single-user page for the computer it runs on. It is not a sharing service.

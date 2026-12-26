@@ -4,20 +4,36 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="stashpad-token" content="__TOKEN__">
+  <meta name="color-scheme" content="dark light">
   <title>Stashpad</title>
   <link rel="stylesheet" href="/app.css">
 </head>
 <body>
-  <header class="top">
-    <h1>Stashpad</h1>
-    <nav aria-label="Views">
-      <button type="button" data-view="pending" class="active">Waiting for review</button>
-      <button type="button" data-view="search">Memory</button>
-      <button type="button" data-view="audit">Audit log</button>
-    </nav>
-  </header>
-  <p id="status" class="status" role="status"></p>
-  <main id="main"></main>
+  <a class="skip" href="#main">Skip to the content</a>
+  <div class="shell">
+    <header class="side">
+      <h1>Stashpad</h1>
+      <p id="project" class="project"></p>
+      <nav aria-label="Views">
+        <button type="button" data-view="overview">Overview</button>
+        <button type="button" data-view="pending">Waiting for review <span id="waiting" class="count" hidden></span></button>
+        <button type="button" data-view="search">Memory</button>
+        <button type="button" data-view="decisions">Decisions</button>
+        <button type="button" data-view="solved">Solved problems</button>
+        <button type="button" data-view="attention">Needs attention</button>
+        <button type="button" data-view="map">Map</button>
+        <button type="button" data-view="timeline">Timeline</button>
+        <button type="button" data-view="handoffs">Handoffs</button>
+        <button type="button" data-view="audit">Audit log</button>
+        <button type="button" data-view="store">Store and privacy</button>
+      </nav>
+      <button type="button" id="theme" class="quiet">Light theme</button>
+    </header>
+    <div class="content">
+      <p id="status" class="status" role="status"></p>
+      <main id="main" tabindex="-1"></main>
+    </div>
+  </div>
   <script src="/app.js"></script>
 </body>
 </html>

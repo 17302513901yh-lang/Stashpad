@@ -26,8 +26,9 @@ import {
   renderScalar,
   validateMemory,
 } from "./memory-format.mjs";
-import { bm25Rank, contentTerms as keyTerms } from "./search.mjs";
-import { synonymMapFor } from "./synonyms.mjs";
+import { bm25Rank, contentTerms as keyTerms, docTerms } from "./search.mjs";
+import { expander, vocabularyOf } from "./expand.mjs";
+import { synonymMapFor, translationMap } from "./synonyms.mjs";
 import { applyTemporalInvalidation } from "../third_party/graphiti/temporal.mjs";
 import { MAX_REASON_CHARS, MAX_REF_CHARS, MAX_TEXT_CHARS, MAX_WAITING, capText, findHiddenCharacters, findInstructionLikeText, findSecrets } from "./security.mjs";
 import { lstatSync } from "node:fs";
@@ -514,7 +515,8 @@ export function staleMemories(dir, { days = 180, today = todayIso() } = {}) {
 
 // Every valid memory with its full text, for export. Files that break the format go to skipped.
 export function readEntries(dir) {
-  return readAll(dir);
+  const { entries, skipped } = readAll(dir);
+  return { entries, skipped };
 }
 
 // One waiting write in full, for the review page. Ending requests show their target and reason.
@@ -769,7 +771,6 @@ function unreadableReason(error) {
   return error instanceof StoreError ? error.message : `cannot be read (${error?.code ?? "unexpected error"})`;
 }
 
-// Reads every valid memory in the store folder. Files that break the format go to skipped.
 // One memory file: { entry } when it is valid, else { reason }. An entry can be shared between calls,
 // so it is frozen: a change to a memory goes through its file.
 function readOne(dir, name, access) {
@@ -785,6 +786,7 @@ function readOne(dir, name, access) {
   return { entry: Object.freeze({ id, meta: Object.freeze(meta), body }) };
 }
 
+// Reads every valid memory in the store folder. Files that break the format go to skipped.
 function readAll(dir, env = process.env) {
   const entries = [];
   const skipped = [];
@@ -808,8 +810,7 @@ function readAll(dir, env = process.env) {
     if (entry) entries.push(entry);
     else skipped.push({ file: name, reason });
   }
-  pass?.done();
-  return { entries, skipped };
+  return { entries, skipped, state: pass?.done() ?? null };
 }
 
 function summarize(entry) {
@@ -835,7 +836,8 @@ export function listMemories(dir, options = {}) {
 //   kinds: ["decision", ...]   sourceTypes: ["user", ...]
 //   asOf: "YYYY-MM-DD"  what was valid on that day (ended memories included when they were valid then)
 //   since / until: "YYYY-MM-DD" on valid_from
-function filterEntries(entries, { includeEnded = false, today = todayIso(), kinds = null, sourceTypes = null, asOf = null, since = null, until = null } = {}) {
+//   where: (entry) => true or false, for callers in this program
+function filterEntries(entries, { includeEnded = false, today = todayIso(), kinds = null, sourceTypes = null, asOf = null, since = null, until = null, where = null } = {}) {
   for (const [name, value] of [["as-of", asOf], ["since", since], ["until", until]]) {
     if (value !== null && value !== undefined && !isValidDay(value)) {
       throw new StoreError(`--${name} must be a date like 2026-10-01, not "${value}".`);
@@ -859,7 +861,8 @@ function filterEntries(entries, { includeEnded = false, today = todayIso(), kind
       (!kinds || kinds.includes(entry.meta.kind)) &&
       (!sourceTypes || sourceTypes.includes(entry.meta.source_type)) &&
       (!since || entry.meta.valid_from >= since) &&
-      (!until || entry.meta.valid_from <= until),
+      (!until || entry.meta.valid_from <= until) &&
+      (!where || where(entry)),
   );
 }
 
@@ -881,16 +884,31 @@ export const saveMemory = (dir, input, today) => withStoreLock(dir, () => (keyFo
 export const saveMany = (dir, inputs, today) => withStoreLock(dir, () => (keyFor(dir), saveManyUnlocked(dir, inputs, today)));
 // The search before it is cut and summarized: the memories searched, what BM25 read of each and the
 // whole ranking. rank.mjs builds snippets, the use prior and the fuzzy fallback on it.
+const docOf = (entry) => ({
+  id: entry.id,
+  text: `${entry.id.replace(/-/g, " ")} ${entry.body}`,
+  source: entry, // the split words are kept per entry, for as long as the entry itself is kept
+});
+
+// The words the store uses, kept until a file in it changes.
+const vocabularies = new WeakMap();
+function vocabulary(entries, state) {
+  let words = state === null ? undefined : vocabularies.get(state);
+  if (words === undefined) {
+    words = vocabularyOf(entries.map((entry) => docTerms(docOf(entry))));
+    if (state !== null) vocabularies.set(state, words);
+  }
+  return words;
+}
+
 export function searchEntries(dir, query, options = {}) {
-  const { entries, skipped } = readAll(dir);
+  const { entries, skipped, state } = readAll(dir);
   const searched = filterEntries(entries, options);
-  const docs = searched.map((entry) => ({
-    id: entry.id,
-    text: `${entry.id.replace(/-/g, " ")} ${entry.body}`,
-    source: entry, // the split words are kept per entry, for as long as the entry itself is kept
-  }));
+  const docs = searched.map(docOf);
   const synonyms = synonymMapFor(dir);
-  return { searched, docs, synonyms, ranked: bm25Rank(docs, query, { synonyms }), skipped, entries };
+  const translations = translationMap();
+  const expand = expander(() => vocabulary(entries, state), translations);
+  return { searched, docs, synonyms, ranked: bm25Rank(docs, query, { synonyms, translations, expand }), skipped, entries };
 }
 
 export const summarizeEntry = summarize;

@@ -6,6 +6,7 @@ import { readMemory } from "./store.mjs";
 import { rankedSearch } from "./rank.mjs";
 import { parseMemory } from "./memory-format.mjs";
 import { WHY_QUESTION, decisionLine, parseDecision } from "./decisions.mjs";
+import { fixLine } from "./fixes.mjs";
 import { isStopTerm, isWeakTerm, keyTerms } from "./search.mjs";
 import { anchorContext, anchorNote, checkAnchors, projectRoot, readAnchors } from "./anchors.mjs";
 
@@ -36,10 +37,12 @@ function namesRejected(dir, hit, exact) {
   }
 }
 
-// A decision with its reason and the options that lost, when it follows the decision layout.
-function decisionSummary(dir, hit) {
+// A decision with its reason and the options that lost, or a solved problem with its fix and what did
+// not work, when the memory follows one of those layouts.
+function fullLine(dir, hit) {
   try {
-    return decisionLine(parseMemory(readMemory(dir, hit.id).text).body) ?? hit.summary;
+    const { body } = parseMemory(readMemory(dir, hit.id).text);
+    return (hit.kind === "decision" ? decisionLine(body) : fixLine(body)) ?? hit.summary;
   } catch {
     return hit.summary;
   }
@@ -94,7 +97,7 @@ export function recallBoth(dir, prompt, {
 // How clearly one search result matches the request. Only the request's own words count (a synonym
 // is a bonus for the ranking, not a reason to recall), without function words and short words.
 // Returns { clear, rarity, terms, reason }.
-function judge(dir, hit, { short, why }) {
+export function judge(dir, hit, { short, why }) {
   const terms = hit.terms.map((t) => {
     const counted = t.kind === "exact" && t.term.length >= 4 && !isStopTerm(t.term);
     const weak = counted && isWeakTerm(t.term);
@@ -159,10 +162,11 @@ export function recall(dir, prompt, { limit = 3, maxChars = DEFAULT_RECALL_CHARS
       gone += 1;
       continue;
     }
-    const line = `- [${hit.kind}] ${hit.id}: ${oneLine(hit.kind === "decision" ? decisionSummary(dir, hit) : hit.summary, 220)}${anchorNote(status) || checkNote(hit.check)}`;
-    if (used + line.length + 1 > maxChars) break;
-    lines.push(line);
-    used += line.length + 1;
+    const line = fullLine(dir, hit);
+    const row = `- [${hit.kind}] ${hit.id}: ${oneLine(line, line === hit.summary ? 220 : 320)}${anchorNote(status) || checkNote(hit.check)}`;
+    if (used + row.length + 1 > maxChars) break;
+    lines.push(row);
+    used += row.length + 1;
     shown.push(hit.id);
   }
   if (gone > 0 && shown.length > 0) lines.push(`${gone} more skipped: the files ${gone === 1 ? "it is" : "they are"} about are gone (stashpad anchors).`);

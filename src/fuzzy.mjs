@@ -1,19 +1,20 @@
 // The fallback when word search finds nothing: the memories do not hold the words asked for, but
 // they may hold words that look like them ("postgress", "authentification", "deploy" for
 // "deployment"). No embeddings and no model:
-//   1. typo: for each word asked for, the store's own words that are close: by edit distance or a
-//      shared prefix (the close-words rule `stashpad misses` uses) or by shared letter trigrams;
+//   1. typo: for each word asked for, the store's own words that are close: by typing mistakes or a
+//      shared prefix (expand.mjs), or by shared letter trigrams for a long word;
 //   2. learned expansions: words the store nearly always uses together with such a close word
 //      (co-occurrence over the memories), at a low weight, so a memory on the same subject that
 //      happens not to use the word still shows up, below the direct matches.
 // Results are ranked with BM25 over those words and marked fuzzy, with what was asked and what was
 // used, so nobody takes a guess for an exact match.
-import { closeWords } from "./misses.mjs";
+import { closest, vocabularyOf } from "./expand.mjs";
 import { bm25Rank, docTerms, isStopTerm, isWeakTerm, stem, tokenize } from "./search.mjs";
 
 export const TYPO_WEIGHT = 0.6;
 export const LEARNED_WEIGHT = 0.25;
 export const MIN_TRIGRAM = 0.55;
+const MIN_GRAM_CHARS = 8;
 const MAX_ASKED = 8;
 const MAX_CLOSE = 2;
 const MAX_LEARNED = 2;
@@ -34,11 +35,13 @@ export function trigramSimilarity(a, b) {
   return (2 * shared) / (x.size + y.size);
 }
 
-// The store's words close to one asked-for word, best first.
+// The store's words close to one asked-for word, best first: by typing mistakes or a longer or shorter
+// form (expand.mjs), and for a long word also by shared letters. A short word gets one mistake at most:
+// two changes in five letters is another word ("boots" is not "about").
 export function closeTerms(term, vocab, max = MAX_CLOSE) {
-  const byEdit = closeWords(term, vocab, max);
-  const byGrams = [...vocab]
-    .filter((w) => w !== term && w.length >= 4)
+  const byEdit = closest(term, vocab instanceof Map ? vocab : vocabularyOf([{ counts: new Map([...vocab].map((w) => [w, 1])) }])).map(({ word }) => word);
+  const byGrams = term.length < MIN_GRAM_CHARS || /\d/.test(term) ? [] : [...vocab.keys()]
+    .filter((w) => w !== term && w.length >= 6)
     .map((w) => ({ w, s: trigramSimilarity(term, w) }))
     .filter(({ s }) => s >= MIN_TRIGRAM)
     .sort((a, b) => b.s - a.s || a.w.localeCompare(b.w))
@@ -66,7 +69,7 @@ export function fuzzyRank(docs, query) {
     const doc = docs[read.findIndex(({ counts }) => counts.has(term))];
     return tokenize(doc.text).find((word) => stem(word) === term) ?? term;
   };
-  const vocab = new Set(frequency.keys());
+  const vocab = vocabularyOf(read);
   const weights = new Map();
   const corrections = [];
   const direct = [];
@@ -77,7 +80,7 @@ export function fuzzyRank(docs, query) {
     return true;
   };
   for (const [term, word] of asked) {
-    if (vocab.has(term)) continue;
+    if (frequency.has(term)) continue;
     for (const close of closeTerms(term, vocab)) if (use(close, TYPO_WEIGHT, word, "close spelling")) direct.push({ term: close, word });
   }
   // Learned expansions: words found in at least two memories with a close word, and in most of the

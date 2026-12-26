@@ -165,6 +165,7 @@ test("every structured answer fits the output schema its tool declares", () => {
   const { call } = connect(dir);
   const calls = {
     stashpad_search: [{ query: "postgres" }, { query: "postgress", explain: true }, { query: "nothing matches this" }],
+    stashpad_context: [{ task: "add a postgres migration" }, { task: "zebra", files: ["src/x.ts"], max_chars: 500 }],
     stashpad_get: [{ id: "db-choice" }, { ids: ["db-choice", "missing-one"] }],
     stashpad_recent: [{}, { limit: 1 }],
     stashpad_about: [{ name: "Postgres" }, { name: "nothing-known" }],
@@ -217,7 +218,7 @@ test("stashpad_recent pages with a cursor", () => {
 
 test("every argument the tools read is declared in their schema", () => {
   const declared = (name) => Object.keys(TOOLS.find((t) => t.name === name).inputSchema.properties);
-  assert.deepEqual(declared("stashpad_search"), ["query", "limit", "kind", "as_of", "max_chars", "explain", "cursor"]);
+  assert.deepEqual(declared("stashpad_search"), ["query", "limit", "kind", "as_of", "max_chars", "explain", "cursor", "solved"]);
   assert.deepEqual(declared("stashpad_get"), ["id", "ids", "depth", "verify"]);
   assert.deepEqual(declared("stashpad_recent"), ["limit", "stats", "cursor", "verify"]);
   assert.deepEqual(declared("stashpad_timeline"), ["around", "since", "until", "days", "limit", "cursor"]);

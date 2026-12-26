@@ -217,5 +217,8 @@ test("learned expansions: words the store uses together with the close word, at 
   assert.deepEqual(fuzzyRank(docs, "the and with"), { ranked: [], corrections: [] }, "function words are not corrected");
   assert.ok(trigramSimilarity("authentification", "authentication") >= 0.55);
   assert.ok(trigramSimilarity("file", "filter") < 0.55);
-  assert.deepEqual(closeTerms("databse", new Set(["database", "dataset", "zebra"])), ["database", "dataset"]);
+  assert.deepEqual(closeTerms("databse", new Set(["database", "dataset", "zebra"])), ["database"], "two changes in a short word make another word");
+  assert.deepEqual(closeTerms("databsae", new Set(["database"])), ["database"], "two swapped letters are one mistake");
+  assert.deepEqual(closeTerms("boots", new Set(["about", "books"])), ["books"]);
+  assert.deepEqual(closeTerms("port4000", new Set(["port4001"])), [], "a word with a number is a name, not a typo");
 });

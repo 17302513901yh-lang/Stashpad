@@ -16,6 +16,8 @@
     "build": "node scripts/build.mjs",
     "bench": "node scripts/bench-search.mjs",
     "bench:store": "node scripts/bench-store.mjs",
+    "eval:context": "node scripts/eval-context.mjs",
+    "eval:search": "node scripts/eval-search.mjs",
     "test": "node --test",
     "validate-memory": "node scripts/validate-memory.mjs",
     "port": "node scripts/port-file.mjs",

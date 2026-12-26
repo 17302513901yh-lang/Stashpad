@@ -28,7 +28,7 @@ stashpad setup                  # prints the MCP settings for your agent app (ge
 stashpad doctor --client        # starts the server the way your agent app does and checks it answers
 ```
 
-Expected: `client start: the server answered with 9 tools in ... ms` and `Nothing is broken.`
+Expected: `client start: the server answered with 10 tools in ... ms` and `Nothing is broken.`
 
 Claude Code users can install the plugin instead, which also adds the hooks below: `/plugin marketplace add laaielichter/stashpad`, then `/plugin install stashpad@stashpad` (or `stashpad@reverseport` from the [ReversePort marketplace](#sister-tools)).
 
@@ -75,8 +75,11 @@ What Stashpad does **not** do: semantic search (word search finds about 2 of 3 r
 
 ```bash
 stashpad brief                  # short summary: pinned rules, newest memories, open handoff
+stashpad context "add a retry to the upload" --files src/upload.ts   # what to know before a task, within a budget
 stashpad recall "add a postgres migration"    # the few memories that clearly match a request (project first, then global)
 stashpad decide "We use Postgres" --why "several workers write at once" --rejected SQLite   # a decision with its reason
+stashpad solved "Uploads fail with EBUSY: resource busy or locked" --worked "retry the rename" --did-not-work "a longer timeout"
+npm test 2>&1 | stashpad seen -    # was this error solved before? the fix, and what was tried in vain
 stashpad handoff leave --text "Half done: auth. Next: tests."   # a note the next session reads once
 stashpad sync-agents AGENTS.md  # put the brief in a file agents already read (no MCP needed)
 ```
@@ -129,11 +132,14 @@ The command line, the MCP server and the review page can run at the same time: e
 
 ### How search ranks
 
-Search is BM25 over the words of each memory (synonyms count half), computed per search, with no model and no index on disk. Three things are added on top, all from fixed rules:
+Search is BM25 over the words of each memory (synonyms count half), with no model and no index on disk. The rest is added on top, all from fixed rules:
 
+- **Your subject counts, your grammar hardly does.** In "what is the timeout of the review page" the words "what is the of" count for little, and a memory that shares only those is not a match. Two words that stand side by side in the question and in the memory count a bit extra.
+- **Typing mistakes and other forms.** A word no memory has, next to words they do have, also finds the closest words in the store ("the postgress backup", "deployment" for "deploy"): one mistake in a short word, two in a long one, never in a word with a number in it.
+- **Dutch and English.** Words that are written as one are found by their parts and the other way round (`factuur export` and `factuurexport`), and common software words are linked across the two languages (`encryption`, `versleuteling`). Other words need a group of your own: `stashpad synonym add`.
 - **The matching line.** A result shows its first line as `summary`; when another line matches better it also carries that line as `snippet`, and `snippet_terms` names the matched words. `--max-chars N` (`max_chars` over MCP) keeps the results within a character budget: whole results are left out from the end, and the answer says how many.
 - **Use.** The word score is multiplied by a small factor from what the store already knows: the latest feedback (`helpful` up to +0.2, `stale` x0.8, `wrong` x0.6), how often the memory was opened by id (up to +0.1), and for agent, tool and web memories how long ago a person confirmed them (after 90 days it fades, to x0.85 after a year). A person's own memories do not fade, and a pinned memory is never lowered or pushed off the page. `--explain` shows every matched word with its weight and rarity, the word score, the factor and its reasons.
-- **A fuzzy fallback.** When no memory holds the words asked for, Stashpad looks for the store's own words that are close to them (edit distance, a shared prefix, or shared letter trigrams: `postgress`, `authentification`) and for words the store nearly always uses together with those. Such results are marked `fuzzy`, with what was asked and what was used, and the search still counts as a miss in `stashpad misses`. Recall never uses the fallback. There is no embedding search: an optional external embedding command would add a second ranking that cannot be explained term by term, so it was left out.
+- **A fuzzy fallback.** When no memory holds any of the words asked for, Stashpad looks for the store's own words that are close to them (typing mistakes, a shared prefix, or for a long word shared letter trigrams: `postgress`, `authentification`) and for words the store nearly always uses together with those. Such results are marked `fuzzy`, with what was asked and what was used, and the search still counts as a miss in `stashpad misses`. Recall never uses the fallback. There is no embedding search: an optional external embedding command would add a second ranking that cannot be explained term by term, so it was left out.
 
 ### Memory that stays true
 
@@ -181,7 +187,7 @@ Quit or press Ctrl+C to stop reviewing and keep the decisions already made.
 }
 ```
 
-Nine tools: `stashpad_search`, `stashpad_get`, `stashpad_recent`, `stashpad_about`, `stashpad_save`, `stashpad_forget`, `stashpad_handoff`, `stashpad_feedback`, `stashpad_timeline`. `stashpad_save` takes optional `files` (read when a person accepts) and, for decisions, `why` and `rejected`. `stashpad_search` takes `max_chars`, `explain` and `cursor`; `stashpad_get` takes `ids` to read several memories in one call. Every search result and `get` carries `check` (is it still true for the code as it is: a verdict and a trust score); `stashpad_get` with `verify: true` adds the evidence, and `stashpad_recent` with `verify: true` verifies the whole store. The server also offers resources (`stashpad://brief`, `stashpad://handoff`, `stashpad://memory/<id>`) and the prompts `recall` and `handover`, and gives structured answers to clients on protocol version 2025-06-18 or later. More in [docs/ANY-AGENT.md](docs/ANY-AGENT.md).
+Ten tools: `stashpad_context`, `stashpad_search`, `stashpad_get`, `stashpad_recent`, `stashpad_about`, `stashpad_save`, `stashpad_forget`, `stashpad_handoff`, `stashpad_feedback`, `stashpad_timeline`. `stashpad_context` is the one to start a task with: standing rules, what is known about the files, decisions and solved problems, within a budget. `stashpad_save` takes optional `files` (read when a person accepts) and, for decisions, `why` and `rejected`. `stashpad_search` takes `max_chars`, `explain` and `cursor`; `stashpad_get` takes `ids` to read several memories in one call. Every search result and `get` carries `check` (is it still true for the code as it is: a verdict and a trust score); `stashpad_get` with `verify: true` adds the evidence, and `stashpad_recent` with `verify: true` verifies the whole store. The server also offers resources (`stashpad://brief`, `stashpad://handoff`, `stashpad://memory/<id>`) and the prompts `recall` and `handover`, and gives structured answers to clients on protocol version 2025-06-18 or later. More in [docs/ANY-AGENT.md](docs/ANY-AGENT.md).
 
 For a client that wants an address instead of a command, `stashpad mcp --http [--port N]` serves the same tools over HTTP on this computer only, with a bearer token on every request. See [docs/HTTP.md](docs/HTTP.md).
 
@@ -204,7 +210,7 @@ stashpad save <id> --kind fact --source-type user --source-file notes.txt --text
 ## Review in a page
 
 ```bash
-stashpad ui            # opens http://127.0.0.1:4317/ to review, search and read the audit log
+stashpad ui            # opens http://127.0.0.1:4317/ to review, search, and see decisions, solved problems, doubtful memories and the map
 stashpad ui --open     # the same, and opens the page in your browser
 ```
 

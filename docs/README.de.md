@@ -18,7 +18,7 @@ stashpad setup                  # prints the MCP settings for your agent app (ge
 stashpad doctor --client        # starts the server the way your agent app does and checks it answers
 ```
 
-Erwartet: `client start: the server answered with 9 tools in ... ms` (der Server antwortete mit 9 Tools in ... ms) und `Nothing is broken.` (nichts ist kaputt).
+Erwartet: `client start: the server answered with 10 tools in ... ms` (der Server antwortete mit 10 Tools in ... ms) und `Nothing is broken.` (nichts ist kaputt).
 
 Wer Claude Code nutzt, kann stattdessen das Plugin installieren, das auch die Hooks unten hinzufügt: `/plugin marketplace add laaielichter/stashpad` und dann `/plugin install stashpad@stashpad` (oder `stashpad@reverseport` aus dem [ReversePort-Marketplace](../README.md#sister-tools)).
 

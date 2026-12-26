@@ -7,7 +7,11 @@ import { fileURLToPath } from "node:url";
 import { request, Server } from "node:http";
 import { run } from "../src/cli.mjs";
 import { startUi } from "../src/ui.mjs";
-import { listMemories, listPending, queueForget, saveMemory } from "../src/store.mjs";
+import { listMemories, listPending, queueForget, readMemory, saveMemory } from "../src/store.mjs";
+import { addAnchors } from "../src/anchors.mjs";
+import { decisionBody } from "../src/decisions.mjs";
+import { fixBody } from "../src/fixes.mjs";
+import { mkdirSync, writeFileSync } from "node:fs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fresh = () => mkdtempSync(join(tmpdir(), "stashpad-ui-"));
@@ -166,6 +170,83 @@ test("the review page uses English labels and declares its language", async () =
 test("the page script never writes raw HTML from stored data", () => {
   const script = readFileSync(join(here, "..", "src", "ui", "app.js"), "utf8");
   assert.doesNotMatch(script, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
+});
+
+// A small project with one of everything the page shows.
+function sample() {
+  const root = fresh();
+  const dir = join(root, ".stashpad", "memories");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(root, "package.json"), JSON.stringify({ name: "x", scripts: { test: "node --test" } }));
+  writeFileSync(join(root, "db.ts"), "export const pool = 1;\n");
+  const put = (id, kind, text, extra = {}) => saveMemory(dir, { id, kind, text, sourceType: "user", sourceRef: "chat", ...extra });
+  put("db", "decision", decisionBody({ choice: "We use Postgres.", why: "several writers", rejected: ["SQLite"] }));
+  put("ebusy", "fact", fixBody({ problem: "Uploads fail with EBUSY", fix: "retry", failed: ["a timeout"] }));
+  put("lint", "fact", "Run `npm run lint` before a release.");
+  put("pool", "fact", "The pool holds ten connections. See [[db]].");
+  put("db-v2", "decision", "We use Postgres 17.", { sourceType: "agent", supersedes: "db" });
+  addAnchors(dir, "db", root, ["db.ts"]);
+  return { root, dir };
+}
+
+test("every view gets its data: overview, decisions, solved problems, attention, map, store, timeline, handoffs", async () => {
+  const { root, dir } = sample();
+  const ui = await startUi({ dir, port: 0, cwd: root });
+  try {
+    const get = async (path) => {
+      const reply = await call(ui.port, { path, headers: { "x-stashpad-token": ui.token } });
+      assert.equal(reply.status, 200, `${path}: ${reply.text}`);
+      return reply.json();
+    };
+    const overview = await get("/api/overview");
+    assert.equal(overview.memories.current, 4);
+    assert.equal(overview.waiting, 1);
+    assert.equal(overview.solved, 1);
+    assert.equal(overview.doubtful, 1);
+    assert.deepEqual(overview.decisions.map((r) => r.id), ["db"]);
+    assert.deepEqual((await get("/api/decisions")).rows[0].decision.rejected, ["SQLite"]);
+    assert.deepEqual((await get("/api/solved")).rows[0].solution.did_not_work, ["a timeout"]);
+    const attention = await get("/api/attention");
+    assert.deepEqual(attention.doubtful.map((r) => [r.id, r.verdict]), [["lint", "broken"]]);
+    assert.match(attention.doubtful[0].evidence[0], /no script "lint"/);
+    const map = await get("/api/map");
+    assert.deepEqual(map.nodes.map((n) => n.key).sort(), ["db", "file:db.ts", "pool"]);
+    assert.equal(map.edges.length, 2);
+    assert.equal(map.alone, 2);
+    assert.equal((await get("/api/store")).encrypted, false);
+    assert.ok((await get("/api/timeline")).events.length >= 5);
+    assert.deepEqual((await get("/api/handoffs")).rows, []);
+    const page = await get("/api/memory/db");
+    assert.equal(page.source_ref, "chat");
+    assert.deepEqual(page.files.map((f) => [f.path, f.state]), [["db.ts", "same"]]);
+    assert.deepEqual(page.links.map((n) => n.id), ["pool"]);
+    const waiting = await get("/api/pending/db-v2");
+    assert.equal(waiting.before.id, "db");
+    assert.match(waiting.before.text, /^We use Postgres\./);
+    const bad = await call(ui.port, { path: "/api/memory/..%2F..%2Fpackage", headers: { "x-stashpad-token": ui.token } });
+    assert.equal(bad.status, 400);
+    for (const path of ["/api/overview", "/api/memory/db", "/api/store", "/api/map"]) assert.equal((await call(ui.port, { path })).status, 403, `${path} needs the token`);
+  } finally {
+    await ui.close();
+  }
+});
+
+test("a person can confirm a memory, or ask for it to end; the request still waits in the queue", async () => {
+  const { root, dir } = sample();
+  const ui = await startUi({ dir, port: 0, cwd: root });
+  try {
+    const headers = { "x-stashpad-token": ui.token };
+    const post = (path, body) => call(ui.port, { method: "POST", path, headers, body });
+    assert.match((await post("/api/confirm", { id: "db" })).json().message, /confirmed/i);
+    assert.equal((await post("/api/end", { id: "lint" })).status, 400, "a reason is needed");
+    assert.equal((await post("/api/end", { id: "lint", reason: "the script is gone" })).status, 200);
+    assert.ok(listPending(dir).rows.some((row) => row.id === "forget-lint"));
+    assert.match(readMemory(dir, "lint").text, /valid_to: null/, "nothing ended yet");
+    assert.equal((await post("/api/end", { id: "nope", reason: "x" })).status, 400);
+    assert.equal((await call(ui.port, { method: "POST", path: "/api/confirm", body: { id: "db" } })).status, 403);
+  } finally {
+    await ui.close();
+  }
 });
 
 function cliIo() {
