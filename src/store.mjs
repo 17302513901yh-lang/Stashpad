@@ -26,8 +26,9 @@ import {
   renderScalar,
   validateMemory,
 } from "./memory-format.mjs";
-import { bm25Rank, contentTerms as keyTerms } from "./search.mjs";
-import { synonymMapFor } from "./synonyms.mjs";
+import { bm25Rank, contentTerms as keyTerms, docTerms } from "./search.mjs";
+import { expander, vocabularyOf } from "./expand.mjs";
+import { synonymMapFor, translationMap } from "./synonyms.mjs";
 import { applyTemporalInvalidation } from "../third_party/graphiti/temporal.mjs";
 import { MAX_REASON_CHARS, MAX_REF_CHARS, MAX_TEXT_CHARS, MAX_WAITING, capText, findHiddenCharacters, findInstructionLikeText, findSecrets } from "./security.mjs";
 import { lstatSync } from "node:fs";
@@ -514,7 +515,8 @@ export function staleMemories(dir, { days = 180, today = todayIso() } = {}) {
 
 // Every valid memory with its full text, for export. Files that break the format go to skipped.
 export function readEntries(dir) {
-  return readAll(dir);
+  const { entries, skipped } = readAll(dir);
+  return { entries, skipped };
 }
 
 // One waiting write in full, for the review page. Ending requests show their target and reason.
@@ -808,8 +810,7 @@ function readAll(dir, env = process.env) {
     if (entry) entries.push(entry);
     else skipped.push({ file: name, reason });
   }
-  pass?.done();
-  return { entries, skipped };
+  return { entries, skipped, state: pass?.done() ?? null };
 }
 
 function summarize(entry) {
@@ -881,16 +882,31 @@ export const saveMemory = (dir, input, today) => withStoreLock(dir, () => (keyFo
 export const saveMany = (dir, inputs, today) => withStoreLock(dir, () => (keyFor(dir), saveManyUnlocked(dir, inputs, today)));
 // The search before it is cut and summarized: the memories searched, what BM25 read of each and the
 // whole ranking. rank.mjs builds snippets, the use prior and the fuzzy fallback on it.
+const docOf = (entry) => ({
+  id: entry.id,
+  text: `${entry.id.replace(/-/g, " ")} ${entry.body}`,
+  source: entry, // the split words are kept per entry, for as long as the entry itself is kept
+});
+
+// The words the store uses, kept until a file in it changes.
+const vocabularies = new WeakMap();
+function vocabulary(entries, state) {
+  let words = state === null ? undefined : vocabularies.get(state);
+  if (words === undefined) {
+    words = vocabularyOf(entries.map((entry) => docTerms(docOf(entry))));
+    if (state !== null) vocabularies.set(state, words);
+  }
+  return words;
+}
+
 export function searchEntries(dir, query, options = {}) {
-  const { entries, skipped } = readAll(dir);
+  const { entries, skipped, state } = readAll(dir);
   const searched = filterEntries(entries, options);
-  const docs = searched.map((entry) => ({
-    id: entry.id,
-    text: `${entry.id.replace(/-/g, " ")} ${entry.body}`,
-    source: entry, // the split words are kept per entry, for as long as the entry itself is kept
-  }));
+  const docs = searched.map(docOf);
   const synonyms = synonymMapFor(dir);
-  return { searched, docs, synonyms, ranked: bm25Rank(docs, query, { synonyms }), skipped, entries };
+  const translations = translationMap();
+  const expand = expander(() => vocabulary(entries, state), translations);
+  return { searched, docs, synonyms, ranked: bm25Rank(docs, query, { synonyms, translations, expand }), skipped, entries };
 }
 
 export const summarizeEntry = summarize;

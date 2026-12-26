@@ -33,6 +33,20 @@ export const STOP_WORDS = [
   "zelfs", "zich", "zichzelf", "zijn", "zoals", "zodat", "zonder", "zouden", "zullen", "zult",
 ];
 
+// Function words under four letters. Key terms are four letters or more, so only the ranking needs
+// these: with STOP_WORDS they count for little in a search (FUNCTION_WEIGHT in search.mjs). Words that
+// are also a name in software (go, it) are left out.
+export const SHORT_STOP_WORDS = [
+  // English
+  "a", "all", "am", "an", "and", "any", "are", "as", "at", "be", "but", "by", "can", "did", "do", "for", "had", "has",
+  "he", "her", "him", "his", "how", "i", "if", "in", "is", "its", "may", "me", "my", "no", "not", "of", "off", "on",
+  "or", "our", "out", "own", "per", "she", "so", "the", "to", "too", "up", "us", "via", "was", "we", "who", "why", "you",
+  // Dutch
+  "aan", "al", "als", "bij", "dan", "dat", "de", "die", "dit", "een", "en", "er", "had", "heb", "het", "hij", "hoe",
+  "hun", "ik", "je", "kan", "mag", "me", "mee", "met", "nog", "nu", "of", "om", "ons", "ook", "op", "te", "toe", "uit",
+  "van", "wat", "we", "wel", "wie", "wij", "wil", "ze", "zij", "zo", "zou",
+];
+
 export const WEAK_WORDS = [
   // English
   "answer", "best", "better", "change", "check", "code", "create", "currently", "directory", "example", "file",

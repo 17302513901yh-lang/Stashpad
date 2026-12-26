@@ -37,6 +37,7 @@ graph LR
   store --> format["memory-format.mjs"]
   store --> search["search.mjs (BM25)"]
   store --> synonyms["synonyms.mjs"]
+  store --> expand["expand.mjs (typos, compounds)"]
   store --> security["security.mjs"]
   store --> gate["gate.mjs"]
   store --> safety["safety.mjs (snapshots, format)"]
@@ -50,8 +51,9 @@ graph LR
 |---|---|
 | `store.mjs` | All reads and writes of memories, the review queue and the audit log. Every write holds the store lock. |
 | `memory-format.mjs` | The fixed frontmatter: parse, render, validate. Unknown keys make a file invalid on purpose. |
-| `search.mjs`, `synonyms.mjs` | BM25 ranking in plain JavaScript; synonyms count half. Computed per search, no index on disk. |
+| `search.mjs`, `synonyms.mjs` | BM25 ranking in plain JavaScript; function words count for little, words side by side a bit extra; synonyms count half, translations (English and Dutch) nearly full. Computed per search, no index on disk. |
 | `readcache.mjs` | Memories this process already read, in memory only: a long-running process (the MCP server, the review page) reads a file again only when it changed. Never used for an encrypted store. |
+| `expand.mjs` | More words to look for, from the words the store uses: typing mistakes, other forms, and words written as one (Dutch, German). |
 | `security.mjs` | Secret patterns, invisible characters, instruction-like text (English and Dutch), limits. |
 | `gate.mjs` | Refuses short and near-copy agent notes; names related notes a save may replace. |
 | `safety.mjs` | Store format marker, snapshots, restore, migrate, downgrade protection. |
@@ -89,7 +91,7 @@ graph LR
 | `mcp-http.mjs` | The same agent tools over HTTP on 127.0.0.1 with a bearer token (`stashpad mcp --http`). |
 | `stats.mjs` | `stashpad stats`: one digest of a store, built from what the other modules know. |
 | `rank.mjs`, `prior.mjs` | Search as the command line and the tools give it: BM25, then a small ranking prior from use (feedback, opened by id, last confirmed); pins are never lowered. |
-| `snippet.mjs`, `fuzzy.mjs` | The best-matching line per result and the character budget; the fallback for when the words find nothing (close spellings by edit distance and trigrams, plus words the store uses together). |
+| `snippet.mjs`, `fuzzy.mjs` | The best-matching line per result and the character budget; the fallback for when the words find nothing (close spellings by typing mistakes and trigrams, plus words the store uses together). |
 | `stopwords.mjs` | English and Dutch function words (never key terms) and generic request words (count for a quarter in recall). |
 | `timeline.mjs`, `paging.mjs` | What happened, newest first, from the audit log, the handoffs and the supersede chains; cursors for the list-like tools. |
 | `mcp-extras.mjs` | MCP resources (`stashpad://brief`, `stashpad://handoff`, `stashpad://memory/<id>`), the prompts `recall` and `handover`, and the output schemas of the tools. |

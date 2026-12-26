@@ -63,3 +63,47 @@ the command line and the agent tools use. The temporary store is removed afterwa
 
 Without `--format` the format is taken from the file: `.jsonl`, or the field names of the JSON. A file over 400 MB is
 refused; use a smaller split. `--limit N` scores only the first N usable questions.
+
+## Results
+
+### LoCoMo, retrieval only
+
+`stashpad eval --dataset locomo10.json --format locomo`, 1,981 questions over 10 conversations (5,882 turns), no model.
+The file is `data/locomo10.json` from the LoCoMo authors' repository; it is not part of Stashpad.
+
+| | Hit@1 | Hit@5 | Hit@10 | Recall@10 | MRR |
+|---|---|---|---|---|---|
+| 0.6.4 | 0.327 | 0.563 | 0.649 | 0.593 | 0.428 |
+| after the ranking change | 0.400 | 0.646 | 0.724 | 0.666 | 0.502 |
+
+The settings were chosen on the first five conversations only. The last five were scored once, at the end:
+
+| Last five conversations (984 questions) | Hit@1 | Hit@5 | Recall@10 | MRR |
+|---|---|---|---|---|
+| 0.6.4 | 0.314 | 0.547 | 0.579 | 0.416 |
+| after the ranking change | 0.398 | 0.642 | 0.660 | 0.499 |
+| 0.6.4, one typing mistake put in each question | 0.256 | 0.465 | 0.508 | 0.346 |
+| after, the same mistakes | 0.369 | 0.617 | 0.631 | 0.472 |
+
+What is still weak: questions whose answer is spread over several turns (category 1, Hit@5 0.557) and questions that
+need knowledge from outside the conversation (category 3, Hit@5 0.370). Word search alone will not fix those.
+
+### Stashpad's own question set
+
+`npm run eval:search` runs a fixed set of 1,370 questions over 300 made-up memories, half of them in Dutch, per kind of
+question. This project wrote the questions and the word groups they lean on, so it shows what a change did; it does not
+say how good search is on your notes. The half that was not looked at while changing the search:
+
+| Kind of question | Questions | Hit@5, 0.6.4 | Hit@5, now |
+|---|---|---|---|
+| the memory's own words | 150 | 1.000 | 1.000 |
+| a whole question | 150 | 1.000 | 1.000 |
+| one typing mistake | 148 | 0.838 | 1.000 |
+| Dutch compound asked as separate words | 75 | 0.147 | 0.800 |
+| the other language, words Stashpad knows | 90 | 0.278 | 0.444 |
+| the other language, words it does not know | 60 | 0.417 | **0.083** |
+| no memory answers it (share that got no result) | 12 | 0.333 | 1.000 |
+
+One row got worse. When the subject is a word Stashpad has no translation for, memories in the language of the question
+about the same subject now come first, and the one in the other language drops out of the top five. A group of your own
+fixes that for your words: `stashpad synonym add warehouse magazijn`.

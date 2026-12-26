@@ -144,8 +144,9 @@ Errors say what to do next. Examples:
 
 ## Limits (honest)
 
-- Search matches words, not meaning. Plurals match ("tools" finds "tool"), but a synonym does not ("database" does not find "SQLite").
-- A shared common word can match. Search a specific term, not a whole sentence.
+- Search matches words, not meaning. Plurals, typing mistakes and common English and Dutch software words match
+  ("tools" finds "tool", "encryption" finds "versleuteling"), but a rewording does not ("database" does not find "SQLite").
+- A whole question works, because function words count for little. A few specific words work at least as well.
 - Stashpad does not store anything until a person accepts agent proposals.
 - Stashpad is local. It does not sync between machines.
 

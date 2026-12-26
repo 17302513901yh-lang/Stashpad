@@ -14,7 +14,7 @@ import { lstatSync } from "node:fs";
 export const SETTLE_MS = 2500;
 const MAX_STORES = 4;
 const MAX_CHARS = 256 * 1024 * 1024;
-const stores = new Map(); // folder -> Map(file name -> { size, mtime, ctime, ino, settled, value })
+const stores = new Map(); // folder -> { files, state }; files: Map(file name -> { size, mtime, ctime, ino, settled, value })
 
 export function clearReadCache() {
   stores.clear();
@@ -22,11 +22,14 @@ export function clearReadCache() {
 
 // One pass over a store's files. read(name) returns what to keep for a file (any object; it is shared
 // between calls, so it must not be changed). Call done() at the end: files not asked for in this
-// pass are forgotten.
+// pass are forgotten. done() returns an object that stays the same for as long as no file changes, so
+// what is worked out from the whole store can be kept with it; null when the store is not kept.
 export function readPass(dir) {
-  const before = stores.get(dir) ?? new Map();
+  const last = stores.get(dir);
+  const before = last?.files ?? new Map();
   const after = new Map();
   let chars = 0;
+  let changed = false;
   return {
     // info: the lstat of the file, taken before it is read.
     get(name, info, read) {
@@ -36,6 +39,7 @@ export function readPass(dir) {
         chars += known.size;
         return known.value;
       }
+      changed = true;
       const settled = Date.now() - Math.max(info.mtimeMs, info.ctimeMs) > SETTLE_MS;
       const value = read();
       after.set(name, { size: info.size, mtime: info.mtimeMs, ctime: info.ctimeMs, ino: info.ino, settled, value });
@@ -44,9 +48,11 @@ export function readPass(dir) {
     },
     done() {
       stores.delete(dir);
-      if (chars > MAX_CHARS) return; // too large to keep: every call reads the files, as before
-      stores.set(dir, after);
+      if (chars > MAX_CHARS) return null; // too large to keep: every call reads the files, as before
+      const state = last && !changed && before.size === after.size ? last.state : {};
+      stores.set(dir, { files: after, state });
       while (stores.size > MAX_STORES) stores.delete(stores.keys().next().value);
+      return state;
     },
   };
 }

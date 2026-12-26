@@ -73,17 +73,19 @@ test("recall --explain names the words that counted, their weight and why a memo
   assert.deepEqual(db.terms.filter((t) => t.kind === "exact").map((t) => t.term).sort(), ["database", "postgre"]);
   for (const term of db.terms.filter((t) => t.kind === "exact")) assert.ok(term.weight > 0 && term.weight <= 1);
   assert.equal(db.prior.factor, 1);
-  const filler = explained.explain.find((row) => row.id === "old-days");
-  assert.equal(filler.recalled, false);
-  assert.equal(filler.rarity, 0);
-  assert.match(filler.reason, /no subject word/);
-  assert.ok(filler.terms.every((t) => t.kind === "ignored"));
+  // Sharing only filler ("should", "with", "the") is not a match at all, so it is not even a candidate.
+  assert.equal(explained.explain.find((row) => row.id === "old-days"), undefined);
+  // A generic word gets a row, with the reason it was not enough.
+  put(dir, "uploads", "Every upload of a photo is kept in a separate project.");
+  const weak = recall(dir, "which project uses postgres and typescript", { explain: true }).explain.find((row) => row.id === "uploads");
+  assert.equal(weak.recalled, false);
+  assert.match(weak.reason, /no subject word/);
   assert.equal(recall(dir, "postgres database").explain, undefined, "no explain unless asked");
 
-  const text = await cli(dir, "recall", "should we add a migration for the postgres database", "--explain");
+  const text = await cli(dir, "recall", "should this project get a migration for the postgres database", "--explain");
   assert.match(text.out, /^recalled {2}db {2}\(project, decision\)/m);
   assert.match(text.out, /words: postgre 1, database 1/);
-  assert.match(text.out, /^not recalled {2}old-days/m);
+  assert.match(text.out, /^not recalled {2}uploads/m);
   const json = JSON.parse((await cli(dir, "recall", "postgres database", "--explain", "--json")).out);
   assert.equal(json.explain[0].id, "db");
   assert.equal(json.explain[0].store, "project");

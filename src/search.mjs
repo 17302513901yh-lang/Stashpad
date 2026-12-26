@@ -1,7 +1,16 @@
 // Pure JavaScript BM25 ranking. Dependency-free, computed on each search (no index on disk).
-import { STOP_WORDS, WEAK_WORDS } from "./stopwords.mjs";
+import { SHORT_STOP_WORDS, STOP_WORDS, WEAK_WORDS } from "./stopwords.mjs";
 const K1 = 1.2;
-const B = 0.75;
+// How much a long memory is held back for its length. Lower than the usual 0.75: memories are short,
+// and one that says more is not less about its subject.
+const B = 0.4;
+// What a function word ("what", "is", "the", "welke") of the query counts for next to a subject word.
+export const FUNCTION_WEIGHT = 0.3;
+// Two words that stand next to each other in the query and in a memory add this share of the less
+// rare one's IDF. Looked at for the best NEAR_TOP matches only.
+const NEAR_BONUS = 0.5;
+const NEAR_TOP = 100;
+const NEAR_GAP = 2;
 
 // Lowercase words of two or more letters or digits. Unicode aware, so Dutch works too.
 // Chinese, Japanese and Korean are written without spaces, so a whole sentence would be one "word".
@@ -186,7 +195,10 @@ export function docTerms(doc) {
 const stemmedSet = (words) => new Set(words.flatMap((word) => [word, stem(word)]));
 const STOP = stemmedSet(STOP_WORDS);
 const WEAK = stemmedSet(WEAK_WORDS);
+const FUNCTION = new Set([...STOP, ...stemmedSet(SHORT_STOP_WORDS)]);
 export const isStopTerm = (term) => STOP.has(term);
+// Function words of any length: they count for little in a ranking and never carry a match alone.
+export const isFunctionTerm = (term) => FUNCTION.has(term);
 export const isWeakTerm = (term) => WEAK.has(term);
 
 // Meaningful words for comparing two memories, or a request and a memory: stemmed, at least four
@@ -204,19 +216,30 @@ export function contentTerms(text) {
 
 // docs: [{ id, text }]. Returns [{ id, score }] for documents that match at least one term,
 // best match first. Ties are ordered by id so results are stable.
-// Options: synonyms (Map term -> Set of terms) and synonymWeight. A synonym counts at that weight.
+// Function words of the query count for FUNCTION_WEIGHT, and a document that shares nothing else with
+// the query is not a match. A query of function words only is ranked on them as it is.
+// Options: synonyms (Map term -> Set of terms) and synonymWeight. A synonym counts at that weight;
+// translations is the same for the words of another language.
+// expand(terms, inDocs) may return more words to look for: Map term -> { weight, note } (expand.mjs);
+// inDocs(term) says in how many documents a term is.
 // termWeights (Map stemmed term -> weight) replaces the query's own terms: the fuzzy fallback ranks
 // with the store's words it found close to the ones asked for.
 // Each result also carries terms: per matched term its weight, its rarity (IDF as a share of the IDF
 // of a word only one memory has, 0 to 1) and its part of the score.
-export function bm25Rank(docs, query, { synonyms = null, synonymWeight = 0.5, termWeights = null } = {}) {
+export function bm25Rank(docs, query, { synonyms = null, synonymWeight = 0.5, translations = null, translationWeight = 0.9, termWeights = null, expand = null } = {}) {
   const queryTerms = termWeights ? [] : [...new Set(termsOf(query))];
   if (queryTerms.length === 0 && !(termWeights?.size > 0)) return [];
-  const weights = termWeights ? new Map(termWeights) : new Map(queryTerms.map((term) => [term, 1]));
-  if (synonyms !== null && !termWeights) {
+  const subjects = queryTerms.filter((term) => !isFunctionTerm(term));
+  const own = (term) => (subjects.length > 0 && isFunctionTerm(term) ? FUNCTION_WEIGHT : 1);
+  // term -> { weight, exact, note }
+  const wanted = new Map();
+  if (termWeights) for (const [term, weight] of termWeights) wanted.set(term, { weight, exact: weight === 1, note: "synonym" });
+  for (const term of queryTerms) wanted.set(term, { weight: own(term), exact: true });
+  for (const [groups, weight] of [[translations, translationWeight], [synonyms, synonymWeight]]) {
+    if (groups === null || termWeights) continue;
     for (const term of queryTerms) {
-      for (const other of synonyms.get(term) ?? []) {
-        if (!weights.has(other)) weights.set(other, synonymWeight);
+      for (const other of groups.get(term) ?? []) {
+        if (!wanted.has(other)) wanted.set(other, { weight, exact: false, note: "synonym" });
       }
     }
   }
@@ -227,35 +250,60 @@ export function bm25Rank(docs, query, { synonyms = null, synonymWeight = 0.5, te
   const avgLength = count > 0 && totalLength > 0 ? totalLength / count : 1;
 
   const documentFrequency = new Map();
-  for (const term of weights.keys()) {
-    let df = 0;
-    for (const doc of tokenized) if (doc.counts.has(term)) df += 1;
-    documentFrequency.set(term, df);
+  const inDocs = (term) => {
+    if (!documentFrequency.has(term)) {
+      let df = 0;
+      for (const doc of tokenized) if (doc.counts.has(term)) df += 1;
+      documentFrequency.set(term, df);
+    }
+    return documentFrequency.get(term);
+  };
+  if (expand !== null && !termWeights) {
+    for (const [term, more] of expand(subjects, inDocs)) if (!wanted.has(term)) wanted.set(term, { ...more, exact: false });
   }
 
+  const idfOf = (term) => Math.log(1 + (count - inDocs(term) + 0.5) / (inDocs(term) + 0.5));
+  const looked = [...wanted].filter(([term]) => inDocs(term) > 0).map(([term, how]) => ({ term, ...how, idf: idfOf(term), subject: subjects.length === 0 || !how.exact || !isFunctionTerm(term) }));
   const rareIdf = Math.log(1 + (count - 1 + 0.5) / 1.5);
   const results = [];
   docs.forEach((doc, index) => {
     const { length, counts } = tokenized[index];
-
     let score = 0;
-    const matched = [];
+    let subject = false;
     const terms = [];
-    for (const [term, weight] of weights) {
+    for (const { term, weight, exact, note, idf, subject: carries } of looked) {
       const frequency = counts.get(term) ?? 0;
       if (frequency === 0) continue;
-      matched.push(weight === 1 ? term : `${term} (synonym)`);
-      const df = documentFrequency.get(term);
-      const idf = Math.log(1 + (count - df + 0.5) / (df + 0.5));
+      if (carries) subject = true;
       const lengthNorm = 1 - B + (B * length) / avgLength;
       const part = (weight * idf * frequency * (K1 + 1)) / (frequency + K1 * lengthNorm);
       score += part;
       // rarity: this term's IDF as a share of the IDF of a word only one memory has (0 to 1).
-      terms.push({ term, exact: weight === 1, weight, rarity: rareIdf > 0 ? Math.min(1, idf / rareIdf) : 1, score: part });
+      terms.push({ term, exact, ...(exact ? {} : { note }), weight, rarity: rareIdf > 0 ? Math.min(1, idf / rareIdf) : 1, score: part });
     }
 
-    if (score > 0) results.push({ id: doc.id, score, matched, terms });
+    if (score > 0 && (subject || termWeights)) results.push({ id: doc.id, score, matched: terms.map((t) => (t.exact ? t.term : `${t.term} (${t.note})`)), terms, doc });
   });
 
-  return results.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+  const order = (a, b) => b.score - a.score || a.id.localeCompare(b.id);
+  results.sort(order);
+  if (queryTerms.length > 1) {
+    // Words side by side in the query ("review page") that are side by side in the memory too.
+    const asked = termsOf(query);
+    const pairs = asked.slice(1).map((term, i) => [asked[i], term]).filter(([a, b]) => a !== b && inDocs(a) > 0 && inDocs(b) > 0 && !(own(a) < 1 && own(b) < 1));
+    if (pairs.length > 0) {
+      for (const hit of results.slice(0, NEAR_TOP)) {
+        const has = new Set(hit.terms.map((t) => t.term));
+        const near = pairs.filter(([a, b]) => has.has(a) && has.has(b));
+        if (near.length === 0) continue;
+        const words = termsOf(hit.doc.text);
+        for (const [a, b] of near) {
+          if (words.some((word, i) => word === a && words.slice(i + 1, i + 1 + NEAR_GAP).includes(b))) hit.score += NEAR_BONUS * Math.min(own(a) * idfOf(a), own(b) * idfOf(b));
+        }
+      }
+      results.sort(order);
+    }
+  }
+  for (const hit of results) delete hit.doc;
+  return results;
 }

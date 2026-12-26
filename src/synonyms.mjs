@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { stem, tokenize } from "./search.mjs";
 
 export const SYNONYM_WEIGHT = 0.5;
+export const TRANSLATION_WEIGHT = 0.9;
 const MAX_FILE_BYTES = 64 * 1024;
 export const MAX_GROUPS = 500;
 export const MAX_GROUP_SIZE = 20;
@@ -27,6 +28,79 @@ export const BUILTIN_GROUPS = [
   ["agent", "assistant", "assistent"],
   ["secret", "geheim", "geheimnis"],
   ["windows", "macos", "linux", "platform", "platforms", "plattform", "plateforme"],
+];
+
+// English and Dutch words for the same thing in software work, so a question in one language finds a
+// memory in the other. The same thing in another language says more than a word that means nearly the
+// same, so these count for more (TRANSLATION_WEIGHT). Left out on purpose: words that mean something
+// else in the other language or are the same in both ("map", "slot", "brand", "server", "log", "test").
+export const TRANSLATIONS = [
+  ["backup", "backups", "reservekopie", "reservekopieen"],
+  ["restore", "recovery", "herstel", "herstellen", "terugzetten"],
+  ["user", "users", "gebruiker", "gebruikers"],
+  ["customer", "customers", "client", "klant", "klanten"],
+  ["invoice", "invoices", "factuur", "facturen"],
+  ["payment", "payments", "betaling", "betalingen"],
+  ["order", "orders", "bestelling", "bestellingen"],
+  ["queue", "wachtrij"],
+  ["encryption", "encrypted", "encrypt", "versleuteling", "versleuteld", "versleutelen"],
+  ["permission", "permissions", "rechten", "toestemming", "bevoegdheid"],
+  ["settings", "setting", "configuration", "config", "instelling", "instellingen", "configuratie"],
+  ["folder", "directory", "mappen"],
+  ["file", "files", "bestand", "bestanden"],
+  ["network", "netwerk"],
+  ["connection", "verbinding", "verbindingen"],
+  ["speed", "performance", "snelheid", "prestaties"],
+  ["slow", "traag", "langzaam"],
+  ["fast", "snel"],
+  ["memory", "geheugen"],
+  ["screen", "scherm", "schermen"],
+  ["button", "knop", "knoppen"],
+  ["image", "images", "afbeelding", "afbeeldingen"],
+  ["window", "venster", "vensters"],
+  ["keyboard", "toetsenbord"],
+  ["search", "zoeken", "zoekfunctie", "zoekopdracht"],
+  ["store", "storage", "opslag", "opslaan", "opgeslagen"],
+  ["branch", "branches", "tak", "takken"],
+  ["review", "beoordeling", "beoordelen", "nakijken"],
+  ["approval", "approve", "approved", "goedkeuring", "goedkeuren", "goedgekeurd"],
+  ["decision", "decisions", "beslissing", "beslissingen", "besluit", "besluiten"],
+  ["requirement", "requirements", "eis", "eisen", "vereiste", "vereisten"],
+  ["dependency", "dependencies", "afhankelijkheid", "afhankelijkheden"],
+  ["library", "bibliotheek", "bibliotheken"],
+  ["translation", "translate", "vertaling", "vertalen"],
+  ["date", "datum"],
+  ["schedule", "planning", "rooster", "gepland"],
+  ["weekly", "wekelijks"],
+  ["daily", "dagelijks"],
+  ["monthly", "maandelijks"],
+  ["night", "nightly", "nacht", "nachtelijk"],
+  ["email", "mail", "mailen"],
+  ["message", "messages", "bericht", "berichten"],
+  ["notification", "notifications", "melding", "meldingen"],
+  ["security", "secure", "beveiliging", "beveiligd", "veiligheid"],
+  ["privacy", "gegevensbescherming"],
+  ["license", "licence", "licentie", "licenties"],
+  ["version", "versions", "versie", "versies"],
+  ["account", "accounts", "gebruikersaccount"],
+  ["login", "signin", "inloggen", "aanmelden"],
+  ["logout", "signout", "uitloggen", "afmelden"],
+  ["key", "keys", "sleutels"],
+  ["expire", "expires", "expiry", "expiration", "verloopt", "verlopen", "vervalt"],
+  ["limit", "limits", "limiet", "grens"],
+  ["price", "prices", "pricing", "prijs", "prijzen"],
+  ["cost", "costs", "kosten"],
+  ["colleague", "colleagues", "collega", "collegas"],
+  ["meeting", "meetings", "vergadering", "overleg"],
+  ["docs", "documentation", "documentatie"],
+  ["crash", "crashes", "crashed", "vastgelopen", "vastloopt", "vastlopen"],
+  ["cause", "caused", "oorzaak", "veroorzaakt", "veroorzaakte"],
+  ["solution", "fix", "fixed", "oplossing", "opgelost"],
+  ["road", "roads", "wegen"],
+  ["vehicle", "vehicles", "voertuig", "voertuigen"],
+  ["airport", "vliegveld", "luchthaven"],
+  ["train", "trains", "trein", "treinen"],
+  ["helicopter", "helicopters", "helikopter", "helikopters"],
 ];
 
 // Words of a group, as the search sees them: lowercase and stemmed. A phrase becomes several words.
@@ -72,4 +146,10 @@ export function loadStoreSynonyms(dir) {
 
 export function synonymMapFor(dir) {
   return buildSynonymMap([...BUILTIN_GROUPS, ...loadStoreSynonyms(dir).groups]);
+}
+
+let translations = null;
+export function translationMap() {
+  translations ??= buildSynonymMap(TRANSLATIONS);
+  return translations;
 }
