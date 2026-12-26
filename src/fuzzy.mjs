@@ -9,7 +9,7 @@
 // Results are ranked with BM25 over those words and marked fuzzy, with what was asked and what was
 // used, so nobody takes a guess for an exact match.
 import { closeWords } from "./misses.mjs";
-import { bm25Rank, isStopTerm, isWeakTerm, stem, tokenize } from "./search.mjs";
+import { bm25Rank, docTerms, isStopTerm, isWeakTerm, stem, tokenize } from "./search.mjs";
 
 export const TYPO_WEIGHT = 0.6;
 export const LEARNED_WEIGHT = 0.25;
@@ -57,28 +57,23 @@ export function fuzzyRank(docs, query) {
     if (term.length >= 4 && !isStopTerm(term) && !asked.has(term) && asked.size < MAX_ASKED) asked.set(term, word);
   }
   if (asked.size === 0 || docs.length === 0) return { ranked: [], corrections: [] };
-  // Which memories hold which word, and the word as a memory writes it.
-  const holders = new Map();
-  const written = new Map();
-  docs.forEach((doc, index) => {
-    for (const word of tokenize(doc.text)) {
-      const term = stem(word);
-      if (term.length < 3) continue;
-      if (!holders.has(term)) {
-        holders.set(term, new Set());
-        written.set(term, word);
-      }
-      holders.get(term).add(index);
-    }
-  });
-  const vocab = new Set(holders.keys());
+  // The words the memories use, and in how many of them each one is.
+  const read = docs.map(docTerms);
+  const frequency = new Map();
+  for (const { counts } of read) for (const term of counts.keys()) if (term.length >= 3) frequency.set(term, (frequency.get(term) ?? 0) + 1);
+  // A stem as a memory writes it: the first word with that stem in the first memory that has it.
+  const written = (term) => {
+    const doc = docs[read.findIndex(({ counts }) => counts.has(term))];
+    return tokenize(doc.text).find((word) => stem(word) === term) ?? term;
+  };
+  const vocab = new Set(frequency.keys());
   const weights = new Map();
   const corrections = [];
   const direct = [];
   const use = (term, weight, from, via) => {
     if (weights.has(term)) return false;
     weights.set(term, weight);
-    corrections.push({ asked: from, used: written.get(term), via });
+    corrections.push({ asked: from, used: written(term), via });
     return true;
   };
   for (const [term, word] of asked) {
@@ -88,17 +83,18 @@ export function fuzzyRank(docs, query) {
   // Learned expansions: words found in at least two memories with a close word, and in most of the
   // memories that hold it, without being everywhere.
   for (const { term, word } of direct) {
-    const mine = holders.get(term);
+    const mine = read.filter(({ counts }) => counts.has(term));
+    const near = new Map();
+    for (const { counts } of mine) for (const other of counts.keys()) near.set(other, (near.get(other) ?? 0) + 1);
     const learned = [];
-    for (const [other, theirs] of holders) {
+    for (const [other, together] of near) {
       if (other === term || weights.has(other) || other.length < 4 || isStopTerm(other) || isWeakTerm(other)) continue;
-      if (theirs.size > Math.max(2, docs.length / 2)) continue;
-      let together = 0;
-      for (const index of mine) if (theirs.has(index)) together += 1;
-      if (together >= 2 && together / mine.size >= 0.6) learned.push({ other, lift: together / theirs.size, together });
+      const total = frequency.get(other);
+      if (total > Math.max(2, docs.length / 2)) continue;
+      if (together >= 2 && together / mine.length >= 0.6) learned.push({ other, lift: together / total, together });
     }
     learned.sort((a, b) => b.lift - a.lift || b.together - a.together || a.other.localeCompare(b.other));
-    for (const { other } of learned.slice(0, MAX_LEARNED)) use(other, LEARNED_WEIGHT, word, `used with ${written.get(term)}`);
+    for (const { other } of learned.slice(0, MAX_LEARNED)) use(other, LEARNED_WEIGHT, word, `used with ${written(term)}`);
   }
   if (weights.size === 0) return { ranked: [], corrections: [] };
   return { ranked: bm25Rank(docs, "", { termWeights: weights }), corrections };

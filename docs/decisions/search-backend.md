@@ -22,6 +22,28 @@ Keep pure JavaScript BM25 as the default backend for version 1. Reasons:
 3. At personal scale (up to about 1,000 notes) a query takes about 12 ms. That is well below anything an agent notices.
 4. Memories stay plain files. Search does not add a second source of truth.
 
+## Larger stores: keep what was read, in memory (measured)
+
+The table above times the ranking alone. A whole search also reads and checks every file. One process that answers
+many searches (the MCP server, the review page) now keeps the memories it read and their split words, and reads a
+file again only when its size, times or inode changed. The results are the same as before; only the work is less.
+
+Whole search, Linux, Node 22.24, 2 cores, synthetic data, 40 searches per size (`npm run bench:store`):
+
+| Memories | First search in a process (ms) | After that, p50 (ms) | p95 (ms) | A new process per search, p50 (ms) |
+|---|---|---|---|---|
+| 100 | 51 | 1.1 | 14.1 | 100 |
+| 1,000 | 38 | 5.2 | 9.3 | 165 |
+| 10,000 | 348 | 48 | 64 | 462 |
+
+Before this, with 10,000 memories every search took about 340 ms, the first and the later ones alike. With 100,000
+memories a later search went from about 3.7 s to about 0.5 s in one run on the same machine.
+
+What it does not do: a new process still reads everything, so one command or one prompt hook on a store of 10,000
+memories takes about half a second. An index on disk would fix that, at the price of a second copy of every memory
+to protect, encrypt and keep in step. That is not worth it at the sizes seen so far. An encrypted store is opened
+for each search as before: its text is not kept.
+
 ## When to revisit
 
 Add an optional SQLite FTS5 backend when either of these is true:

@@ -51,6 +51,7 @@ graph LR
 | `store.mjs` | All reads and writes of memories, the review queue and the audit log. Every write holds the store lock. |
 | `memory-format.mjs` | The fixed frontmatter: parse, render, validate. Unknown keys make a file invalid on purpose. |
 | `search.mjs`, `synonyms.mjs` | BM25 ranking in plain JavaScript; synonyms count half. Computed per search, no index on disk. |
+| `readcache.mjs` | Memories this process already read, in memory only: a long-running process (the MCP server, the review page) reads a file again only when it changed. Never used for an encrypted store. |
 | `security.mjs` | Secret patterns, invisible characters, instruction-like text (English and Dutch), limits. |
 | `gate.mjs` | Refuses short and near-copy agent notes; names related notes a save may replace. |
 | `safety.mjs` | Store format marker, snapshots, restore, migrate, downgrade protection. |

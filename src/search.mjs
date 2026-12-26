@@ -15,11 +15,20 @@ const SYMBOLS = /[+#]+/gu;
 // A single capital letter standing alone names a language or tool (R, C, K).
 const STANDALONE = /^(?![AI]$)\p{Lu}$/u;
 
+// Only basic Latin characters: nothing to fold.
+const PLAIN = /^[\x00-\x7f]*$/;
+const SIMPLE = /^[a-z0-9]+$/;
+
 export function tokenize(text) {
   const tokens = [];
-  const folded = text.normalize("NFD").replace(/(\p{Script=Latin})\p{M}+/gu, "$1").normalize("NFC");
+  const folded = PLAIN.test(text) ? text : text.normalize("NFD").replace(/(\p{Script=Latin})\p{M}+/gu, "$1").normalize("NFC");
   for (const chunk of folded.split(/[^\p{L}\p{N}+#]+/u)) {
     if (chunk === "") continue;
+    // Most words: small letters and digits only, so none of the rules below apply.
+    if (SIMPLE.test(chunk)) {
+      if (chunk.length >= 2) tokens.push(chunk);
+      continue;
+    }
     let raws;
     if (chunk.includes("+") || chunk.includes("#")) {
       // Keep C++, C# and F# whole: the split above drops the symbol and would leave a
@@ -142,8 +151,35 @@ export function stem(token) {
   return base;
 }
 
+// The stem of a word never changes, and a store uses the same words over and over.
+const stems = new Map();
+const MAX_STEMS = 50000;
+function stemOf(token) {
+  let known = stems.get(token);
+  if (known === undefined) {
+    if (stems.size >= MAX_STEMS) stems.clear();
+    known = stem(token);
+    stems.set(token, known);
+  }
+  return known;
+}
+
 function termsOf(text) {
-  return tokenize(text).map(stem);
+  return tokenize(text).map(stemOf);
+}
+
+// The words of one document: { length, counts: Map<term, times> }. A document can name a source (the
+// memory it was made from, always with the same text); its words are then kept as long as that object is.
+const kept = new WeakMap();
+export function docTerms(doc) {
+  const known = doc.source ? kept.get(doc.source) : undefined;
+  if (known) return known;
+  const terms = termsOf(doc.text);
+  const counts = new Map();
+  for (const term of terms) counts.set(term, (counts.get(term) ?? 0) + 1);
+  const out = { length: terms.length, counts };
+  if (doc.source) kept.set(doc.source, out);
+  return out;
 }
 
 // The stop and weak lists, in the stemmed form the terms have ("things" and "thing" are one entry).
@@ -185,35 +221,33 @@ export function bm25Rank(docs, query, { synonyms = null, synonymWeight = 0.5, te
     }
   }
 
-  const tokenized = docs.map((doc) => termsOf(doc.text));
+  const tokenized = docs.map(docTerms);
   const count = docs.length;
-  const totalLength = tokenized.reduce((sum, tokens) => sum + tokens.length, 0);
+  const totalLength = tokenized.reduce((sum, doc) => sum + doc.length, 0);
   const avgLength = count > 0 && totalLength > 0 ? totalLength / count : 1;
 
   const documentFrequency = new Map();
-  for (const tokens of tokenized) {
-    for (const term of new Set(tokens)) {
-      documentFrequency.set(term, (documentFrequency.get(term) ?? 0) + 1);
-    }
+  for (const term of weights.keys()) {
+    let df = 0;
+    for (const doc of tokenized) if (doc.counts.has(term)) df += 1;
+    documentFrequency.set(term, df);
   }
 
   const rareIdf = Math.log(1 + (count - 1 + 0.5) / 1.5);
   const results = [];
   docs.forEach((doc, index) => {
-    const tokens = tokenized[index];
-    const frequencies = new Map();
-    for (const token of tokens) frequencies.set(token, (frequencies.get(token) ?? 0) + 1);
+    const { length, counts } = tokenized[index];
 
     let score = 0;
     const matched = [];
     const terms = [];
     for (const [term, weight] of weights) {
-      const frequency = frequencies.get(term) ?? 0;
+      const frequency = counts.get(term) ?? 0;
       if (frequency === 0) continue;
       matched.push(weight === 1 ? term : `${term} (synonym)`);
       const df = documentFrequency.get(term);
       const idf = Math.log(1 + (count - df + 0.5) / (df + 0.5));
-      const lengthNorm = 1 - B + (B * tokens.length) / avgLength;
+      const lengthNorm = 1 - B + (B * length) / avgLength;
       const part = (weight * idf * frequency * (K1 + 1)) / (frequency + K1 * lengthNorm);
       score += part;
       // rarity: this term's IDF as a share of the IDF of a word only one memory has (0 to 1).
