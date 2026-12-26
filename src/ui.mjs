@@ -1,4 +1,5 @@
-// Local review page for Stashpad: waiting memories, search and the audit log, in a browser.
+// Local page for Stashpad: the review queue, search, decisions, solved problems, what needs attention,
+// the timeline and the map of memories, in a browser (the data comes from ui-data.mjs).
 // Safety: it listens on 127.0.0.1 only, answers only to localhost host names, and every API
 // call needs a token that is made for each start and given only to the page it serves.
 // The page shows stored text as text, never as HTML, and sends a strict Content-Security-Policy.
@@ -13,10 +14,17 @@ import {
   listMemories,
   listPending,
   readAudit,
+  confirmMemory,
+  queueForget,
+  readMemory,
   readPending,
   rejectPending,
-  searchMemories,
 } from "./store.mjs";
+import { projectRoot, reanchor } from "./anchors.mjs";
+import { parseMemory } from "./memory-format.mjs";
+import { rankedSearch } from "./rank.mjs";
+import { timeline } from "./timeline.mjs";
+import { attention, memoriesOf, memoryMap, memoryPage, openHandoffs, overview, storePage } from "./ui-data.mjs";
 
 const UI_DIR = fileURLToPath(new URL("./ui/", import.meta.url));
 const ASSETS = {
@@ -124,20 +132,33 @@ function requireText(value, name) {
   return value.trim();
 }
 
-async function api(req, res, url, dir) {
+function idFrom(url, prefix) {
+  try {
+    return decodeURIComponent(url.pathname.slice(prefix.length));
+  } catch {
+    throw new HttpError(400, "the id in the address is not valid percent-encoding");
+  }
+}
+
+async function api(req, res, url, dir, cwd) {
   if (req.method === "GET") {
     if (url.pathname === "/api/pending") {
       const { rows, skipped } = listPending(dir);
       return sendJson(res, 200, { rows, skipped });
     }
     if (url.pathname.startsWith("/api/pending/")) {
-      let id;
-      try {
-        id = decodeURIComponent(url.pathname.slice("/api/pending/".length));
-      } catch {
-        throw new HttpError(400, "the id in the address is not valid percent-encoding");
+      const row = readPending(dir, idFrom(url, "/api/pending/"));
+      // What the reviewer compares it with: the memory it would replace, or the one it would end.
+      const other = row.supersedes ?? row.target ?? null;
+      let before = null;
+      if (other !== null) {
+        try {
+          before = { id: other, text: parseMemory(readMemory(dir, other).text).body };
+        } catch {
+          before = null;
+        }
       }
-      return sendJson(res, 200, readPending(dir, id));
+      return sendJson(res, 200, { ...row, before });
     }
     if (url.pathname === "/api/search") {
       const query = (url.searchParams.get("q") ?? "").trim();
@@ -145,12 +166,21 @@ async function api(req, res, url, dir) {
         const { rows } = listMemories(dir);
         return sendJson(res, 200, { mode: "list", results: rows });
       }
-      const { total, results } = searchMemories(dir, query, { limit: 20 });
-      return sendJson(res, 200, { mode: "search", total, results });
+      const { total, results, fuzzy } = rankedSearch(dir, query, { limit: 30, cwd });
+      return sendJson(res, 200, { mode: "search", total, results, fuzzy });
     }
     if (url.pathname === "/api/audit") {
       return sendJson(res, 200, { entries: readAudit(dir, 50) });
     }
+    if (url.pathname === "/api/overview") return sendJson(res, 200, overview(dir, { cwd }));
+    if (url.pathname === "/api/attention") return sendJson(res, 200, attention(dir, { cwd }));
+    if (url.pathname === "/api/decisions") return sendJson(res, 200, memoriesOf(dir, "decisions"));
+    if (url.pathname === "/api/solved") return sendJson(res, 200, memoriesOf(dir, "solved"));
+    if (url.pathname === "/api/map") return sendJson(res, 200, memoryMap(dir));
+    if (url.pathname === "/api/store") return sendJson(res, 200, storePage(dir));
+    if (url.pathname === "/api/handoffs") return sendJson(res, 200, { rows: openHandoffs(dir) });
+    if (url.pathname === "/api/timeline") return sendJson(res, 200, timeline(dir, { limit: 100 }));
+    if (url.pathname.startsWith("/api/memory/")) return sendJson(res, 200, memoryPage(dir, idFrom(url, "/api/memory/"), { cwd }));
     return sendJson(res, 404, { error: "not found" });
   }
 
@@ -172,6 +202,18 @@ async function api(req, res, url, dir) {
       const reason = typeof body.reason === "string" && body.reason.trim() !== "" ? body.reason.trim() : null;
       rejectPending(dir, id, reason);
       return sendJson(res, 200, { message: `Rejected: ${id}. Saved in the audit log.` });
+    }
+    if (url.pathname === "/api/confirm") {
+      const id = requireText(body.id, "id");
+      const done = confirmMemory(dir, id);
+      reanchor(dir, id, projectRoot(dir, cwd));
+      return sendJson(res, 200, { message: done.changed ? `Confirmed: ${id} is still true today.` : `${id} was already confirmed today.` });
+    }
+    if (url.pathname === "/api/end") {
+      // Asks for it to end; the request then waits in the review queue like any other.
+      const id = requireText(body.id, "id");
+      queueForget(dir, id, requireText(body.reason, "a reason"), "asked on the local page", "user");
+      return sendJson(res, 200, { message: `Asked for ${id} to end. Accept the request under Waiting for review.` });
     }
   }
   return sendJson(res, 404, { error: "not found" });
@@ -202,7 +244,7 @@ async function handle(req, res, ctx) {
   if (!originAllowed(req.headers.origin, port)) return sendJson(res, 403, { error: "This origin is not allowed." });
 
   try {
-    return await api(req, res, url, ctx.dir);
+    return await api(req, res, url, ctx.dir, ctx.cwd);
   } catch (error) {
     if (error instanceof StoreError) return sendJson(res, 400, { error: error.message });
     if (error instanceof HttpError) {
@@ -217,10 +259,10 @@ async function handle(req, res, ctx) {
 }
 
 // Starts the page on 127.0.0.1. Port 0 picks any free port (used by the tests).
-export function startUi({ dir, port = 4317 }) {
+export function startUi({ dir, port = 4317, cwd = process.cwd() }) {
   const token = randomBytes(16).toString("hex");
   const page = readFileSync(`${UI_DIR}index.html`, "utf8").replace("__TOKEN__", token);
-  const ctx = { dir, token, page, port: () => server.address().port };
+  const ctx = { dir, cwd, token, page, port: () => server.address().port };
 
   const server = createServer((req, res) => {
     handle(req, res, ctx).catch(() => sendJson(res, 500, { error: "Unexpected problem. Check the terminal." }));

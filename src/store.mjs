@@ -771,7 +771,6 @@ function unreadableReason(error) {
   return error instanceof StoreError ? error.message : `cannot be read (${error?.code ?? "unexpected error"})`;
 }
 
-// Reads every valid memory in the store folder. Files that break the format go to skipped.
 // One memory file: { entry } when it is valid, else { reason }. An entry can be shared between calls,
 // so it is frozen: a change to a memory goes through its file.
 function readOne(dir, name, access) {
@@ -787,6 +786,7 @@ function readOne(dir, name, access) {
   return { entry: Object.freeze({ id, meta: Object.freeze(meta), body }) };
 }
 
+// Reads every valid memory in the store folder. Files that break the format go to skipped.
 function readAll(dir, env = process.env) {
   const entries = [];
   const skipped = [];

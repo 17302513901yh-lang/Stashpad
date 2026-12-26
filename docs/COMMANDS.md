@@ -1195,16 +1195,19 @@ See also [setup](#setup) and [contract](#contract).
 
 ### `ui`
 
-Open a local page to review waiting memories: `stashpad ui [--port N]
-[--open]`. For a person reviewing the queue in a browser; `--port N` picks the
-port and `--open` opens the browser. It stays running until you press Ctrl+C.
+Open a local page: `stashpad ui [--port N] [--open]`. It shows an overview, the
+review queue (a proposal next to the memory it replaces), search, decisions,
+solved problems, what needs attention, a map of linked memories and files, the
+timeline, handoffs and what the store keeps. For a person, in a browser on this
+computer only; `--port N` picks the port and `--open` opens the browser. It stays
+running until you press Ctrl+C.
 
 ```sh
 stashpad help ui
 ```
 
 ```text
-  stashpad ui [--port N] [--open]   review waiting memories in a page on this computer (Ctrl+C stops it)
+  stashpad ui [--port N] [--open]   review and look through the memories in a page on this computer (Ctrl+C stops it)
 ```
 
 See also [review](#review) and [setup](#setup).

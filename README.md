@@ -210,7 +210,7 @@ stashpad save <id> --kind fact --source-type user --source-file notes.txt --text
 ## Review in a page
 
 ```bash
-stashpad ui            # opens http://127.0.0.1:4317/ to review, search and read the audit log
+stashpad ui            # opens http://127.0.0.1:4317/ to review, search, and see decisions, solved problems, doubtful memories and the map
 stashpad ui --open     # the same, and opens the page in your browser
 ```
 

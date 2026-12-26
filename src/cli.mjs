@@ -108,7 +108,7 @@ export const USAGE = `Usage:
   stashpad export [--format jsonl|markdown] [--all] [--out <file>]   export memories (current only; --all adds ended ones)
   stashpad eval [--json]       run the fixed checks and baselines in a temporary store
   stashpad mcp                 serve the ten agent tools over stdio (for MCP clients)
-  stashpad ui [--port N] [--open]   review waiting memories in a page on this computer (Ctrl+C stops it)
+  stashpad ui [--port N] [--open]   review and look through the memories in a page on this computer (Ctrl+C stops it)
   stashpad setup [generic|claude-code|vscode|codex|opencode|agents-md|gemini|cline]   print the settings that connect an agent to Stashpad
   stashpad setup claude-code --status-line   print the Claude Code status line setting
   stashpad where [--json]              which store this folder uses, and why
@@ -437,7 +437,7 @@ export const COMMAND_HELP = {
     "  stashpad export --format full [--out <file>]   lossless backup: every memory with all its fields, plus pins, anchors and links",
     "  stashpad export --format obsidian|claude-memory|cursor-mdc --out <folder>   files for another tool (export only)",
   ],
-  ui: ["  stashpad ui [--port N] [--open]   review waiting memories in a page on this computer (Ctrl+C stops it)"],
+  ui: ["  stashpad ui [--port N] [--open]   review and look through the memories in a page on this computer (Ctrl+C stops it)"],
   audit: ["  stashpad audit [<id>] [--limit N] [--json]"],
   history: ["  stashpad history <id> [--json]"],
   list: ["  stashpad list [--all] [filters] [--json]"],
@@ -829,7 +829,7 @@ async function cmdUi(io, dir, values) {
   }
   let ui;
   try {
-    ui = await startUi({ dir, port });
+    ui = await startUi({ dir, port, cwd: io.cwd });
   } catch (error) {
     const hint = "Pick another with --port N, or use --port 0 to let the system choose.";
     if (error?.syscall === "listen" && error.code === "EADDRINUSE") {

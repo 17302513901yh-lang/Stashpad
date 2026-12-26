@@ -65,7 +65,7 @@ graph LR
 | `brief.mjs` | The short session brief and the `AGENTS.md` block. |
 | `doctor.mjs` | Setup and store checks with a fix per problem, plus a built-in round trip. |
 | `mcp.mjs`, `contract.mjs` | The agent tools and the frozen tool contract (`docs/tool-contract.json`). |
-| `ui.mjs`, `ui/` | The local review page (only this computer, per-run token, text only). |
+| `ui.mjs`, `ui-data.mjs`, `ui/` | The local page: review queue, search, decisions, solved problems, what needs attention, map, timeline (only this computer, per-run token, text only); `ui-data.mjs` gathers what it shows. |
 | `importer.mjs`, `export.mjs`, `sources.mjs` | JSON Lines in and out; raw source copies. |
 | `eval.mjs` | Fixed, deterministic checks and baselines (`stashpad eval`). |
 | `cli.mjs` | The command line: parses arguments, dispatches commands, returns an exit code. |
