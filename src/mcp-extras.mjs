@@ -215,6 +215,12 @@ export const OUTPUT_SCHEMAS = {
             snippet_terms: { type: "array", items: text, description: "The matched words (stemmed) in the snippet, or in the summary when there is no snippet." },
             fuzzy: { type: "boolean", description: "True when no memory holds the words asked for and close words were used." },
             check,
+            match: { type: "number", description: "With solved: the share (0 to 1) of the earlier problem's words found in the query. A likeness, not proof of the same cause." },
+            solution: {
+              type: "object",
+              description: "With solved: the earlier problem and what came of it.",
+              properties: { problem: text, cause: { type: ["string", "null"] }, fix: { type: ["string", "null"], description: "null: not solved yet." }, did_not_work: { type: "array", items: text }, holds_when: { type: ["string", "null"] } },
+            },
           },
           required: ["id", "kind", "summary", "score", "snippet_terms"],
         },

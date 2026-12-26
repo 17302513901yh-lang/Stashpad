@@ -54,6 +54,7 @@ graph LR
 | `search.mjs`, `synonyms.mjs` | BM25 ranking in plain JavaScript; function words count for little, words side by side a bit extra; synonyms count half, translations (English and Dutch) nearly full. Computed per search, no index on disk. |
 | `readcache.mjs` | Memories this process already read, in memory only: a long-running process (the MCP server, the review page) reads a file again only when it changed. Never used for an encrypted store. |
 | `expand.mjs` | More words to look for, from the words the store uses: typing mistakes, other forms, and words written as one (Dutch, German). |
+| `fixes.mjs`, `solved.mjs` | Solved problems: the fixed layout of such a memory (problem, cause, fix, what did not work, when it holds), and finding one back from an error message. |
 | `security.mjs` | Secret patterns, invisible characters, instruction-like text (English and Dutch), limits. |
 | `gate.mjs` | Refuses short and near-copy agent notes; names related notes a save may replace. |
 | `safety.mjs` | Store format marker, snapshots, restore, migrate, downgrade protection. |

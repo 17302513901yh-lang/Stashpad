@@ -836,7 +836,8 @@ export function listMemories(dir, options = {}) {
 //   kinds: ["decision", ...]   sourceTypes: ["user", ...]
 //   asOf: "YYYY-MM-DD"  what was valid on that day (ended memories included when they were valid then)
 //   since / until: "YYYY-MM-DD" on valid_from
-function filterEntries(entries, { includeEnded = false, today = todayIso(), kinds = null, sourceTypes = null, asOf = null, since = null, until = null } = {}) {
+//   where: (entry) => true or false, for callers in this program
+function filterEntries(entries, { includeEnded = false, today = todayIso(), kinds = null, sourceTypes = null, asOf = null, since = null, until = null, where = null } = {}) {
   for (const [name, value] of [["as-of", asOf], ["since", since], ["until", until]]) {
     if (value !== null && value !== undefined && !isValidDay(value)) {
       throw new StoreError(`--${name} must be a date like 2026-10-01, not "${value}".`);
@@ -860,7 +861,8 @@ function filterEntries(entries, { includeEnded = false, today = todayIso(), kind
       (!kinds || kinds.includes(entry.meta.kind)) &&
       (!sourceTypes || sourceTypes.includes(entry.meta.source_type)) &&
       (!since || entry.meta.valid_from >= since) &&
-      (!until || entry.meta.valid_from <= until),
+      (!until || entry.meta.valid_from <= until) &&
+      (!where || where(entry)),
   );
 }
 

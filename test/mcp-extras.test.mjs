@@ -217,7 +217,7 @@ test("stashpad_recent pages with a cursor", () => {
 
 test("every argument the tools read is declared in their schema", () => {
   const declared = (name) => Object.keys(TOOLS.find((t) => t.name === name).inputSchema.properties);
-  assert.deepEqual(declared("stashpad_search"), ["query", "limit", "kind", "as_of", "max_chars", "explain", "cursor"]);
+  assert.deepEqual(declared("stashpad_search"), ["query", "limit", "kind", "as_of", "max_chars", "explain", "cursor", "solved"]);
   assert.deepEqual(declared("stashpad_get"), ["id", "ids", "depth", "verify"]);
   assert.deepEqual(declared("stashpad_recent"), ["limit", "stats", "cursor", "verify"]);
   assert.deepEqual(declared("stashpad_timeline"), ["around", "since", "until", "days", "limit", "cursor"]);

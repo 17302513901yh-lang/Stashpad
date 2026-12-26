@@ -9,6 +9,7 @@ import { parseMemory } from "./memory-format.mjs";
 import { isCurrent, readMemory } from "./store.mjs";
 import { cleanPath, projectRoot, readAnchors } from "./anchors.mjs";
 import { decisionLine } from "./decisions.mjs";
+import { fixLine } from "./fixes.mjs";
 
 export const DEFAULT_PATH_CHARS = 500;
 export const MAX_PATH_HITS = 3;
@@ -64,7 +65,7 @@ export function recallForFile(dir, file, { cwd = process.cwd(), exclude = [], li
     try {
       const { meta, body } = parseMemory(readMemory(dir, id).text);
       if (!isCurrent(meta) || findInstructionLikeText(body)) continue;
-      found.push({ id, kind: meta.kind, exact: paths.includes(path), line: (meta.kind === "decision" && decisionLine(body)) || body });
+      found.push({ id, kind: meta.kind, exact: paths.includes(path), line: (meta.kind === "decision" ? decisionLine(body) : fixLine(body)) || body });
     } catch {
       // an anchor whose memory is gone or unreadable is lint's business
     }

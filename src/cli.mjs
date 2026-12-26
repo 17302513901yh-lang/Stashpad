@@ -60,6 +60,8 @@ import { cancelHandoff, claimHandoff, createHandoff, listHandoffs } from "./hand
 import { SIGNALS, giveFeedback, lint } from "./feedback.mjs";
 import { lastGiven } from "./sessions.mjs";
 import { decisionBody, decisionId, decisionWords } from "./decisions.mjs";
+import { fixBody, fixId } from "./fixes.mjs";
+import { MAX_ERROR_CHARS, findSolved } from "./solved.mjs";
 import { hooksPaused, setHooksPaused } from "./hookswitch.mjs";
 import { statusLine } from "./statusline.mjs";
 import { clearShown, logShown, shownReport } from "./shown.mjs";
@@ -70,6 +72,9 @@ export const USAGE = `Usage:
   stashpad save <id> --kind <fact|preference|decision|task> --source-type <user|agent|tool|web> --source-ref "<where it came from>" --text "<the memory>" [--valid-from YYYY-MM-DD] [--expires YYYY-MM-DD] [--supersedes <old-id>] [--files a,b]
   stashpad decide "<choice>" --why "<reason>" [--rejected "A, B"] [--by <who>] [--id <id>] [--source-ref "<where>"] [--supersedes <old-id>] [--files a,b]
                                        record a decision with its reason and the options that lost
+  stashpad solved "<problem>" --worked "<what fixed it>" [--cause "<why it happened>"] [--did-not-work "A; B"] [--holds-when "<when>"] [--id <id>] [--files a,b]
+                                       record a solved problem, and what was tried in vain, for the next agent
+  stashpad seen "<error text>" [--limit N] [--json]   was this problem solved before? Give the error as it is, or - to read it from stdin
   stashpad get <id> [--json]
   stashpad history <id> [--json]
   stashpad list [--all] [filters] [--json]
@@ -211,6 +216,10 @@ const OPTIONS = {
   branch: { type: "string" },
   why: { type: "string" },
   rejected: { type: "string", multiple: true },
+  worked: { type: "string" },
+  cause: { type: "string" },
+  "did-not-work": { type: "string", multiple: true },
+  "holds-when": { type: "string" },
   id: { type: "string" },
   "status-line": { type: "boolean" },
   today: { type: "boolean" },
@@ -322,7 +331,7 @@ function nameTaken(path) {
 // The command names, kept next to the switch below. A test checks that this
 // list and the switch's case labels stay in step, so a typo can be suggested.
 export const COMMANDS = [
-  "search", "decide", "save", "get", "entities", "about", "shown", "misses",
+  "search", "decide", "solved", "seen", "save", "get", "entities", "about", "shown", "misses",
   "synonym", "duplicates", "merge", "pin", "unpin", "pins", "recall", "hook",
   "hooks", "status-line", "confirm", "anchor", "unanchor", "anchors", "forget",
   "eval", "import", "setup", "where", "doctor", "brief", "handover", "handoff",
@@ -347,6 +356,13 @@ export const COMMAND_HELP = {
   decide: [
     "  stashpad decide \"<choice>\" --why \"<reason>\" [--rejected \"A, B\"] [--by <who>] [--id <id>] [--source-ref \"<where>\"] [--supersedes <old-id>] [--files a,b]",
     "                                       record a decision with its reason and the options that lost",
+  ],
+  solved: [
+    "  stashpad solved \"<problem>\" --worked \"<what fixed it>\" [--cause \"<why it happened>\"] [--did-not-work \"A; B\"] [--holds-when \"<when>\"] [--id <id>] [--files a,b]",
+    "                                       record a solved problem, and what was tried in vain, for the next agent",
+  ],
+  seen: [
+    "  stashpad seen \"<error text>\" [--limit N] [--json]   was this problem solved before? Give the error as it is, or - to read it from stdin",
   ],
   save: [
     "  stashpad save <id> --kind <fact|preference|decision|task> --source-type <user|agent|tool|web> --source-ref \"<where it came from>\" --text \"<the memory>\" [--valid-from YYYY-MM-DD] [--expires YYYY-MM-DD] [--supersedes <old-id>] [--files a,b]",
@@ -571,6 +587,54 @@ async function cmdDecide(io, dir, words, values) {
     io.stdout("Tip: give it a name you can remember with --id <id>.");
   }
   return code;
+}
+
+// A solved problem with a fixed body layout (docs/FORMAT.md): the problem, its cause, what fixed it, what did not.
+async function cmdSolved(io, dir, words, values) {
+  const problem = words.join(" ").trim();
+  if (!problem) return usageError(io, 'solved needs the problem, for example: stashpad solved "Uploads fail with EBUSY" --worked "retry the rename for two seconds" --did-not-work "a longer timeout"');
+  if (values.worked === undefined && values["did-not-work"] === undefined) return usageError(io, "solved needs --worked or --did-not-work: a problem alone does not help the next agent.");
+  const text = fixBody({ problem, cause: values.cause, fix: values.worked, failed: values["did-not-work"] ?? [], when: values["holds-when"] });
+  const taken = (candidate) => existsSync(join(dir, `${candidate}.md`)) || existsSync(join(dir, "pending", `${candidate}.md`));
+  return cmdSave(io, dir, values.id ?? fixId(problem, taken), {
+    ...values,
+    kind: "fact",
+    text,
+    "source-type": values["source-type"] ?? "user",
+    "source-ref": values["source-ref"] ?? "solved problem recorded with stashpad solved",
+  });
+}
+
+// Was this problem solved before? The error is only used for this search: it is not logged or kept.
+async function cmdSeen(io, dir, words, values) {
+  const given = words.join(" ").trim();
+  const text = given === "-" ? (await io.readStdin()).slice(-MAX_ERROR_CHARS) : given;
+  if (text.trim() === "") return usageError(io, 'seen needs the error, for example: stashpad seen "EBUSY: resource busy or locked", or: npm test 2>&1 | stashpad seen -');
+  const limit = values.limit === undefined ? 3 : Number(values.limit);
+  if ((values.limit !== undefined && !isDigitsOnly(values.limit)) || !Number.isInteger(limit) || limit < 1 || limit > 20) return usageError(io, `--limit must be a whole number from 1 to 20, not "${values.limit}".`);
+  const { total, results } = findSolved(dir, text, { limit, cwd: io.cwd });
+  if (results.length > 0) logShown(dir, { event: "cli seen", ids: results.map((r) => r.id), chars: JSON.stringify(results).length });
+  if (values.json) {
+    io.stdout(JSON.stringify(defuseValues({ label: DATA_LABEL, searched: total, results })));
+    return 0;
+  }
+  if (results.length === 0) {
+    io.stdout(`Not seen before: none of the ${total} solved problems looks like this. When you solve it: stashpad solved "<problem>" --worked "<what fixed it>"`);
+    return 0;
+  }
+  io.stdout(`# ${DATA_LABEL}`);
+  for (const row of results) {
+    const s = row.solution;
+    io.stdout(defuse(`${row.id}  ${Math.round(row.match * 100)}% of its words are in your error  (${row.trust}, since ${row.valid_from})`));
+    io.stdout(defuse(`  problem:       ${s.problem}`));
+    if (s.cause) io.stdout(defuse(`  cause:         ${s.cause}`));
+    io.stdout(defuse(`  fix:           ${s.fix ?? "none yet"}`));
+    for (const attempt of s.did_not_work) io.stdout(defuse(`  did not work:  ${attempt}`));
+    if (s.holds_when) io.stdout(defuse(`  holds when:    ${s.holds_when}`));
+    if (row.check?.why) io.stdout(defuse(`  check:         ${row.check.verdict}, trust ${row.check.trust_score}/100: ${row.check.why}`));
+  }
+  io.stdout("It looks alike; that does not prove the cause is the same. Check it before you rely on it.");
+  return 0;
 }
 
 function cmdReview(io, dir, values) {
@@ -1411,6 +1475,10 @@ export async function run(argv, givenIo = defaultIo()) {
         return cmdSearch(io, dir, positionals.slice(1), values);
       case "decide":
         return await cmdDecide(io, dir, positionals.slice(1), values);
+      case "solved":
+        return await cmdSolved(io, dir, positionals.slice(1), values);
+      case "seen":
+        return await cmdSeen(io, dir, positionals.slice(1), values);
       case "save":
         if (!id) return usageError(io, "save needs an id, for example: stashpad save db-choice ...");
         return await cmdSave(io, dir, id, values);

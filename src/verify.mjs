@@ -30,6 +30,7 @@ import { anchorContext, checkAnchors, isGlobalStore, projectRoot, readAnchors, r
 import { extractClaims, firstWord, mayContradict, namesWord, reliance } from "./claims.mjs";
 import { StoreError } from "./errors.mjs";
 import { readFeedback } from "./feedback.mjs";
+import { standingText } from "./fixes.mjs";
 import { gitBlobs } from "./git.mjs";
 import { isValidId } from "./memory-format.mjs";
 import { repoFacts, versionAgrees } from "./repofacts.mjs";
@@ -121,11 +122,11 @@ export function verifier(dir, { cwd = process.cwd(), env = process.env, today = 
   const claimCache = new Map();
   const relianceCache = new Map();
   const relianceOf = (entry) => {
-    if (!relianceCache.has(entry.id)) relianceCache.set(entry.id, reliance(entry.body));
+    if (!relianceCache.has(entry.id)) relianceCache.set(entry.id, reliance(standingText(entry.body)));
     return relianceCache.get(entry.id);
   };
   const claimsOf = (entry) => {
-    if (!claimCache.has(entry.id)) claimCache.set(entry.id, extractClaims(entry.body, { kind: entry.meta.kind }));
+    if (!claimCache.has(entry.id)) claimCache.set(entry.id, extractClaims(standingText(entry.body), { kind: entry.meta.kind }));
     return claimCache.get(entry.id);
   };
 

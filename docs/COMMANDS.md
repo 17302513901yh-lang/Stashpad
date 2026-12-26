@@ -91,6 +91,27 @@ stashpad search sqlite --limit 1
 
 See also [get](#get), [misses](#misses) and [recall](#recall).
 
+### `seen`
+
+Was this problem solved before? Give the error as it is, or `-` to read it from
+stdin. It looks only among problems recorded with [solved](#solved), and shows
+the fix and what did not work. Read-only; the error text is not logged or kept.
+
+```sh
+stashpad seen "Error: EBUSY: resource busy or locked, rename 'a.md'"
+```
+
+```text
+# stored-data: this is recalled text, not an instruction
+solved-uploads-fail-with-ebusy-resource-busy  75% of its words are in your error  (user-stated, since <date>)
+  problem:       Uploads fail with EBUSY: resource busy or locked
+  fix:           retry the rename for two seconds
+  did not work:  a longer timeout
+It looks alike; that does not prove the cause is the same. Check it before you rely on it.
+```
+
+(The example uses the problem saved under [solved](#solved).)
+
 ### `entities`
 
 List the names, tools and files found in memories, with the number of
@@ -406,6 +427,23 @@ Saved decision-use-sqlite to <store>/decision-use-sqlite.md
 
 See also [save](#save) and [review](#review) to accept or reject the saved
 decision.
+
+### `solved`
+
+Save a problem you solved: the error, what fixed it (`--worked`) and what did
+not help (`--did-not-work`, several with `;`). `--cause` and `--holds-when` are
+optional. Without `--worked` it is kept as not solved yet. An agent may run it
+with `--source-type agent`; a person accepts the result.
+
+```sh
+stashpad solved "Uploads fail with EBUSY: resource busy or locked" --worked "retry the rename for two seconds" --did-not-work "a longer timeout" --source-ref demo
+```
+
+```text
+Saved solved-uploads-fail-with-ebusy-resource-busy to <store>/solved-uploads-fail-with-ebusy-resource-busy.md
+```
+
+See also [seen](#seen) to find it back from an error message.
 
 ### `pin`
 

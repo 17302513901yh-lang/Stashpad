@@ -72,6 +72,35 @@ or digits gets the day instead: `decision-2026-11-13`, then `decision-2026-11-13
 about `--id`. The other `save` options (`--source-ref`, `--source-type`, `--supersedes`, `--files`, `--expires`)
 work too; a person's decision is stored right away, an agent's waits for review.
 
+## Solved problems: what fixed it, and what did not
+
+A solved problem is a memory of kind `fact` with a fixed layout, written with `stashpad solved` (or `stashpad_save`
+with `worked` or `did_not_work`):
+
+```markdown
+Uploads fail on Windows with EBUSY: resource busy or locked, rename
+Cause: the virus scanner holds the new file open for a moment
+Fix: retry the rename for two seconds
+Did not work: a longer timeout; turning the file watcher off
+Holds when: the store is on a local disk
+```
+
+The first line is the problem as it showed itself: copy the telling part of the error, without paths and line numbers.
+The labelled lines are optional and come in this order; one of `Fix:` and `Did not work:` is needed. A problem with only
+`Did not work:` is not solved yet, and still saves the next agent the same attempts.
+
+`stashpad seen` (or `stashpad_search` with `solved: true`) takes an error as it comes out of a terminal. Colours, times,
+addresses, folders, line numbers and stack lines are left out, and the solved problems whose words are in it come back
+with `match`: the share of the earlier problem's words found in the error, where a code such as `EBUSY` or `TS2345` counts
+for three. Under 0.4 nothing is returned. It is a likeness, not proof of the same cause. The error itself is not logged or
+kept. `stashpad verify` holds only `Fix:` and `Holds when:` against the code; the other lines tell of the past.
+
+```bash
+stashpad solved "Uploads fail on Windows with EBUSY: resource busy or locked, rename" \
+  --worked "retry the rename for two seconds" --did-not-work "a longer timeout; turning the file watcher off"
+npm test 2>&1 | stashpad seen -
+```
+
 ## Files a memory is about (anchors.json)
 
 A memory can be anchored to the files or folders it talks about, so recall, the brief and lint can say when they

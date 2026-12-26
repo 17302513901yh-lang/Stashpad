@@ -8,6 +8,7 @@ import { openHandoffSummary } from "./handoff.mjs";
 import { readPins } from "./pins.mjs";
 import { currentBranch } from "./git.mjs";
 import { decisionLine } from "./decisions.mjs";
+import { fixLine } from "./fixes.mjs";
 import { anchorContext, anchorNote, checkAnchors, projectRoot, readAnchors } from "./anchors.mjs";
 import { TOOLS} from './mcp.mjs';
 
@@ -117,7 +118,7 @@ export function buildBrief(dir, { maxChars = DEFAULT_BRIEF_CHARS, today = todayI
   }
   const reserve = 140 + tailParts.join(" ").length;
   for (const entry of ordered) {
-    const text = (entry.meta.kind === "decision" && decisionLine(entry.body)) || entry.body;
+    const text = (entry.meta.kind === "decision" ? decisionLine(entry.body) : fixLine(entry.body)) || entry.body;
     const line = `- [${entry.meta.kind}] ${entry.id}: ${oneLine(text, LINE_CHARS)}${anchorNote(anchored.get(entry.id))}`;
     if (used + line.length + 1 + reserve > maxChars) break;
     lines.push(line);

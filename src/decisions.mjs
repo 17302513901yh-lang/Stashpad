@@ -77,15 +77,17 @@ export function decisionWords(choice) {
   return String(choice).toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").match(/[a-z0-9]+/g) ?? [];
 }
 
-// An id from the choice when none is given: decision-<first words>, with a number when it is taken.
-// A choice without Latin words or digits gets the day instead: decision-<today>, then -2, -3.
-export function decisionId(choice, taken = () => false, today = todayIso()) {
-  const words = decisionWords(choice);
-  const stem = `decision-${words.slice(0, 6).join("-") || today}`.slice(0, 60).replace(/-+$/, "");
+// An id from the first words of a text: <prefix>-<first words>, with a number when it is taken. A text
+// without Latin words or digits gets the day instead: <prefix>-<today>, then -2, -3.
+export function slugId(prefix, text, taken = () => false, today = todayIso()) {
+  const words = decisionWords(text);
+  const stem = `${prefix}-${words.slice(0, 6).join("-") || today}`.slice(0, 60).replace(/-+$/, "");
   let id = stem;
   for (let n = 2; taken(id); n += 1) id = `${stem}-${n}`;
   return id;
 }
+
+export const decisionId = (choice, taken, today) => slugId("decision", choice, taken, today);
 
 // Prompts that ask why, or about a choice or a rule: decisions are what answers them.
 export const WHY_QUESTION = /\b(?:why|reasons?|decid\w*|decision|chose|chosen|choose|choice|convention|policy|waarom|reden|besloten|besluit|gekozen|keuze)\b/i;

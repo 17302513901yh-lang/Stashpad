@@ -77,6 +77,8 @@ What Stashpad does **not** do: semantic search (word search finds about 2 of 3 r
 stashpad brief                  # short summary: pinned rules, newest memories, open handoff
 stashpad recall "add a postgres migration"    # the few memories that clearly match a request (project first, then global)
 stashpad decide "We use Postgres" --why "several workers write at once" --rejected SQLite   # a decision with its reason
+stashpad solved "Uploads fail with EBUSY: resource busy or locked" --worked "retry the rename" --did-not-work "a longer timeout"
+npm test 2>&1 | stashpad seen -    # was this error solved before? the fix, and what was tried in vain
 stashpad handoff leave --text "Half done: auth. Next: tests."   # a note the next session reads once
 stashpad sync-agents AGENTS.md  # put the brief in a file agents already read (no MCP needed)
 ```
