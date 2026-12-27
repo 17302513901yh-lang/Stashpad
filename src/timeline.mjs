@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { StoreError } from "./errors.mjs";
 import { isValidDay } from "./memory-format.mjs";
-import { readEntries } from "./store.mjs";
+import { readEntries, todayIso } from "./store.mjs";
 import { listHandoffs } from "./handoff.mjs";
 import { openLine, readData } from "./vault.mjs";
 
@@ -101,7 +101,7 @@ export function allEvents(dir, { now = new Date() } = {}) {
     if (!written.has(e.id) && isValidDay(e.meta.created_at)) events.push({ at: startOf(e.meta.created_at), type: "written", day_only: true, ...short });
     if (e.meta.valid_to !== null && isValidDay(e.meta.valid_to)) {
       if (e.meta.superseded_by) events.push({ at: startOf(e.meta.valid_to), type: "superseded", day_only: true, ...short, superseded_by: e.meta.superseded_by });
-      else if (!closed.has(e.id)) events.push({ at: startOf(e.meta.valid_to), type: e.meta.valid_to <= now.toISOString().slice(0, 10) ? "ended" : "ends", day_only: true, ...short });
+      else if (!closed.has(e.id)) events.push({ at: startOf(e.meta.valid_to), type: e.meta.valid_to <= todayIso(now) ? "ended" : "ends", day_only: true, ...short });
     }
   }
   return { events, byId, handoffById };
