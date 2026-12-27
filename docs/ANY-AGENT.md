@@ -6,6 +6,9 @@ Stashpad does not depend on one model or one company. There are three ways in; u
 2. **MCP (open standard).** Any MCP client can start `stashpad mcp` over stdio and gets ten tools. Run `stashpad setup` (or `stashpad setup opencode`, `codex`, `vscode`, `claude-code`) to print the settings. Stashpad prints them and never edits your client's files.
 3. **A file the agent already reads.** `stashpad sync-agents AGENTS.md` puts a short brief between markers in `AGENTS.md`, which many agents read at the start. Run it again to refresh. Text outside the markers is not touched. That file then holds copies of your memories, so do not commit it if they are private.
 
+An AI that has none of the three, such as a chat in a browser, can read a **memory passport**: one Markdown file with the
+approved knowledge, which it can also add to. See [PASSPORT.md](PASSPORT.md).
+
 ## More than tools over MCP
 
 For clients that have no hooks, the same server also offers the brief and recall the MCP way:

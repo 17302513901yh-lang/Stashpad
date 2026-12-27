@@ -66,7 +66,7 @@ import { MAX_ERROR_CHARS, findSolved } from "./solved.mjs";
 import { hooksPaused, setHooksPaused } from "./hookswitch.mjs";
 import { statusLine } from "./statusline.mjs";
 import { clearShown, logShown, shownReport } from "./shown.mjs";
-import { DEPTH_MESSAGE, cmdVerify, cmdBenchmark, cmdExportMore, cmdImportRestore, cmdLinks, cmdMcpHttp, cmdStats, cmdSyncCheck, depthFrom, isMoreExportFormat, neighbourLines, neighbourRows } from "./cli-more.mjs";
+import { DEPTH_MESSAGE, cmdVerify, cmdBenchmark, cmdExportMore, cmdImportRestore, cmdLinks, cmdMcpHttp, cmdPassport, cmdStats, cmdSyncCheck, depthFrom, isMoreExportFormat, neighbourLines, neighbourRows } from "./cli-more.mjs";
 import { checkOne, shortCheck } from "./verify.mjs";
 import { addAnchors, checkAnchors, checkRequested, hashPaths, pathFromUser, projectRoot, readAnchorsFile, reanchor, refuseGlobalAnchors, removeAnchors, requestAnchors, requestedFor, setAnchors } from "./anchors.mjs";
 export const USAGE = `Usage:
@@ -105,6 +105,9 @@ export const USAGE = `Usage:
   stashpad reject <id> [--reason "<why>"]
   stashpad audit [<id>] [--limit N] [--json]
   stashpad import <file> [--format jsonl|text] [--source-ref "<source>"]   queue memories from an export
+  stashpad passport make [--out <file>] [--kind decision,fact] [--exclude <id,id>] [--history] [--no-handoff] [--max-chars N] [--yes] [--json]
+                                       your approved knowledge in one readable file, for any other AI (without --out it only shows what goes in)
+  stashpad passport open <file> [--mine] [--yes] [--json]   bring a passport, or the notes an assistant handed back, into this store; they wait for your review
   stashpad export [--format jsonl|markdown] [--all] [--out <file>]   export memories (current only; --all adds ended ones)
   stashpad eval [--json]       run the fixed checks and baselines in a temporary store
   stashpad mcp                 serve the ten agent tools over stdio (for MCP clients)
@@ -242,6 +245,10 @@ const OPTIONS = {
   only: { type: "string" },
   propose: { type: "boolean" },
   strict: { type: "boolean" },
+  exclude: { type: "string", multiple: true },
+  history: { type: "boolean" },
+  "no-handoff": { type: "boolean" },
+  mine: { type: "boolean" },
 };
 
 function openPrompt() {
@@ -336,7 +343,7 @@ export const COMMANDS = [
   "search", "context", "decide", "solved", "seen", "save", "get", "entities", "about", "shown", "misses",
   "synonym", "duplicates", "merge", "pin", "unpin", "pins", "recall", "hook",
   "hooks", "status-line", "confirm", "anchor", "unanchor", "anchors", "forget",
-  "eval", "import", "setup", "where", "doctor", "brief", "handover", "handoff",
+  "eval", "import", "setup", "passport", "where", "doctor", "brief", "handover", "handoff",
   "feedback", "lint", "sync-agents", "encrypt", "decrypt", "snapshot",
   "snapshots", "restore", "migrate", "contract", "mcp", "review", "accept",
   "reject", "export", "ui", "audit", "history", "list",
@@ -397,6 +404,11 @@ export const COMMAND_HELP = {
   import: [
     "  stashpad import <file> [--format jsonl|text] [--source-ref \"<source>\"]   queue memories from an export",
     "  stashpad import <backup.json> --restore [--yes] [--json]   put a full backup back as it was (a person only; without --yes it only shows what would happen)",
+  ],
+  passport: [
+    "  stashpad passport make [--out <file>] [--kind decision,fact] [--exclude <id,id>] [--history] [--no-handoff] [--max-chars N] [--yes] [--json]",
+    "                                       your approved knowledge in one readable file, for any other AI (without --out it only shows what goes in)",
+    "  stashpad passport open <file> [--mine] [--yes] [--json]   bring a passport, or the notes an assistant handed back, into this store; they wait for your review",
   ],
   setup: [
     "  stashpad setup [generic|claude-code|vscode|codex|opencode|agents-md|gemini|cline]   print the settings that connect an agent to Stashpad",
@@ -1688,6 +1700,8 @@ export async function run(argv, givenIo = defaultIo()) {
         return cmdImport(io, dir, id, values);
       case "setup":
         return cmdSetup(io, dir, id, values);
+      case "passport":
+        return await cmdPassport(io, dir, positionals.slice(1), values, usageError);
       case "where":
         if (values.json) io.stdout(JSON.stringify({ dir, how: located.how, global: globalStore(io.env) }));
         else {
