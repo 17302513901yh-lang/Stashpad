@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0
+
+- **The memory passport: your approved knowledge in one file, for any other AI.** `stashpad passport make --out passport.md` writes a readable Markdown file with your pinned rules, decisions with what was rejected, solved problems with what did not work, facts, and where the work stands. Any assistant can go on from it, pasted or uploaded, with or without Stashpad. Without `--out` it only shows what goes in. `--kind`, `--exclude`, `--history`, `--no-handoff` and `--max-chars` choose what does. (#193)
+- **And back:** `stashpad passport open <file>` brings a passport, or the notes an assistant handed back, into a store. Everything waits for your review; one that differs from yours is proposed as a replacement. Your own unchanged passport goes in as it was with `--mine`: dates, trust, pins, file anchors, links and the handoff. (#193)
+- **Checked before it leaves:** what looks like a secret or reads like an instruction stays out of a passport. When a memory seems to hold an e-mail address, a folder with a user name, a phone number or a private network address, nothing is written until you leave it out or add `--yes`. It knows common shapes, not every name, so read the file before you send it. See [docs/PASSPORT.md](docs/PASSPORT.md). (#193)
+- **The timeline counts days in your own time zone:** just after midnight it could still say that a memory "ends" when it had ended. Five tests that failed at that hour are fixed too. (#192)
+
 ## 0.7.0
 
 - **Search finds more, and guesses less.** The words that carry a question's grammar ("what is the … of the …") hardly count any more, and a memory that shares only those is no match. Words side by side count a bit extra. A mistyped word next to good ones finds the closest words in the store. Dutch compounds are found by their parts and the other way round (`factuur export`, `factuurexport`), and common software words are linked between Dutch and English. The fuzzy fallback no longer takes "boots" for "about". On the LoCoMo conversations that were not used for tuning, Hit@5 went from 0.547 to 0.642, and with a typing mistake in every question from 0.465 to 0.617. What got worse is in `docs/BENCHMARKS.md`: a question in the other language about a word Stashpad does not know. (#187)
