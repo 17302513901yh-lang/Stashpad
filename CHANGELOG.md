@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.0
+
+- **Search finds more, and guesses less.** The words that carry a question's grammar ("what is the … of the …") hardly count any more, and a memory that shares only those is no match. Words side by side count a bit extra. A mistyped word next to good ones finds the closest words in the store. Dutch compounds are found by their parts and the other way round (`factuur export`, `factuurexport`), and common software words are linked between Dutch and English. The fuzzy fallback no longer takes "boots" for "about". On the LoCoMo conversations that were not used for tuning, Hit@5 went from 0.547 to 0.642, and with a typing mistake in every question from 0.465 to 0.617. What got worse is in `docs/BENCHMARKS.md`: a question in the other language about a word Stashpad does not know. (#187)
+- **Solved problems.** `stashpad solved "<problem>" --worked "<what fixed it>" --did-not-work "<A; B>"` keeps what fixed an error and what was tried in vain; `stashpad seen "<error text>"` (or `npm test 2>&1 | stashpad seen -`) finds it back from an error as a terminal shows it. Agents get the same through `stashpad_save` (`worked`, `did_not_work`, `cause`, `holds_when`) and `stashpad_search` (`solved: true`). The error text is not logged or kept. (#188)
+- **`stashpad context "<task>"`, and `stashpad_context` over MCP: what to know before a task, in one call.** Pinned rules, what is stored about the files, decisions with what was rejected, solved problems and what they link to, within a character budget. What did not fit is named, and a memory the code disproves is named with the reason instead of given as knowledge. This is the tenth agent tool. (#189)
+- **`stashpad ui` is now a dashboard.** Next to the review queue it shows an overview, decisions, solved problems, what needs attention, a map of linked memories and files, the timeline, handoffs, and what the store keeps. A proposal that replaces a memory is shown next to it, word by word. You can confirm a memory or ask for it to end. Still on this computer only, with a token per run. (#190)
+- **Faster in a long-running process.** The MCP server and the page read a memory file again only when it changed. With 10,000 memories a search goes from about 340 ms to about 50 ms; the first search, and a command that starts a new process, still read everything. Nothing is written to disk for this, and an encrypted store is never kept in memory. `npm run bench:store` measures it. (#186)
+- **`npm run eval:search` and `npm run eval:context`** score search and context on a fixed set of 1,370 questions, per kind of question.
+- **The command reference is complete:** saving and changing, handoffs, store safety, and setup and health, with examples. Thanks to @17302513901yh-lang! (#49, #179, #183, #184, #185)
+- **The README quick start in Turkish** (`docs/README.tr.md`). Thanks to @ocakciomursel-pixel! (#78, #177)
+- **The README quick start in French** (`docs/README.fr.md`). Thanks to @Daiyuanranfeng! (#78, #178)
+- **`llms.txt`**, a short index for agents that look for one. (#182)
+
 ## 0.6.4
 
 - **`stashpad review -i` reviews proposals in the terminal:** it shows each waiting proposal in full, with its source and possible conflicts, and you accept, reject (with a reason), skip or quit. Ctrl+C or the end of the input stops cleanly and keeps the decisions already made. It needs a terminal, and cannot be combined with `--json`. Thanks to @Daiyuanranfeng! (#25, #173)
