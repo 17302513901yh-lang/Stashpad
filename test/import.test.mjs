@@ -80,7 +80,7 @@ test("CLI: import --format rejects an unknown format", async () => {
   const err = [];
   const io = { stdout: () => {}, stderr: (s) => err.push(s), env: {}, cwd: dir, readStdin: async () => "" };
   assert.equal(await run(["import", file, "--format", "yaml", "--dir", join(dir, "store")], io), 2);
-  assert.match(err[0], /import --format must be jsonl or text, not "yaml"\./);
+  assert.match(err[0], /import --format must be jsonl, text or mcp-memory, not "yaml"\./);
 });
 
 test("JSON Lines: a byte order mark and CRLF endings keep the first line", () => {
@@ -97,4 +97,69 @@ test("a byte order mark inside the text is left alone", () => {
   const content = '{"id":"bom-middle","kind":"fact","text":"Name: \uFEFFinside"}';
   const { items } = parseImport(content, "jsonl");
   assert.equal(items[0].text, "Name: \uFEFFinside");
+});
+
+const entity = (name, ...observations) => JSON.stringify({ type: "entity", name, entityType: "project", observations });
+const relation = (from) => JSON.stringify({ type: "relation", from, relationType: "depends_on", to: "Tool_B" });
+const graph = [relation("Project_A"), entity("Project_A", "Uses a local test runner", "Built offline.")].join("\n");
+
+test("MCP memory groups outgoing relations even before their source and reports bad lines", () => {
+  const content = [graph, "not JSON", relation("Unknown"), "null"].join("\n");
+  const { items, errors } = parseImport(content, "mcp-memory");
+  assert.equal(items.length, 1);
+  assert.equal(items[0].id, "project-a");
+  assert.equal(items[0].text, "`Project_A` (project): Uses a local test runner. Built offline.\n`Project_A` depends on `Tool_B`.");
+  assert.ok(errors.some((e) => e.line === 3 && e.reason === "not valid JSON"));
+  assert.ok(errors.some((e) => e.line === 4 && /source/.test(e.reason)));
+  assert.ok(errors.some((e) => e.line === 5));
+});
+
+test("MCP memory ids are stable for non-Latin, reserved and colliding names", () => {
+  const content = ["Tool_A", "Tool A", "工具", "forget-note", "CON"].map((name) => entity(name, "A test project")).join("\n");
+  const ids = () => parseImport(content, "mcp-memory").items.map((item) => item.id);
+  const first = ids();
+  assert.equal(first[0], "tool-a");
+  for (const id of first.slice(1)) assert.match(id, /^entity-[0-9a-f]{10}$/);
+  assert.equal(new Set(first).size, 5);
+  assert.deepEqual(ids(), first);
+});
+
+test("MCP memory keeps the normal review and refusal rules", () => {
+  const dir = fresh();
+  const content = [graph, entity("Hidden", "Has \u200Bhidden text"), entity("Large", "word ".repeat(900)),
+    entity("Sensitive", "Test token: " + "x".repeat(32))].join("\n");
+  const options = { format: "mcp-memory", sourceRef: "synthetic graph" };
+  const { queued, skipped } = importMemories(dir, content, options);
+  assert.deepEqual(queued, ["project-a"]);
+  assert.equal(listPending(dir).rows[0].source_type, "tool");
+  assert.equal(searchMemories(dir, "runner").results.length, 0);
+  assert.match(skipped.find((item) => item.id === "large").reason, /4000/);
+  assert.match(skipped.find((item) => item.id === "sensitive").reason, /secret/);
+  assert.match(skipped.find((item) => item.id === "hidden").reason, /invisible/);
+  assert.deepEqual(importMemories(dir, content, options).queued, []);
+});
+
+test("CLI: auto-detect MCP memory, accept and find the entity, keep ordinary JSON Lines", async () => {
+  const dir = fresh();
+  const out = [];
+  const err = [];
+  const io = { stdout: (s) => out.push(s), stderr: (s) => err.push(s), cwd: dir, env: {} };
+  for (const ext of ["json", "jsonl"]) {
+    const file = join(dir, "memory." + ext);
+    const store = join(dir, "store-" + ext);
+    writeFileSync(file, "\uFEFF" + graph);
+    err.length = 0;
+    assert.equal(await run(["import", file, "--dir", store], io), 0);
+    assert.match(err.join("\n"), /mcp-memory/);
+    assert.equal(await run(["accept", "project-a", "--dir", store], io), 0);
+    assert.equal(await run(["about", "Project_A", "--dir", store, "--json"], io), 0);
+    assert.equal(JSON.parse(out.at(-1)).memories[0].id, "project-a");
+    assert.equal(await run(["import", file, "--format", "mcp-memory", "--dir", store], io), 1);
+    assert.match(err.join("\n"), /already exists/);
+  }
+  const file = join(dir, "export.jsonl");
+  writeFileSync(file, JSON.stringify({ id: "old", kind: "fact", text: "Original export is preserved." }));
+  const store = join(dir, "native");
+  assert.equal(await run(["import", file, "--dir", store], io), 0);
+  assert.equal(listPending(store).rows[0].id, "old");
 });
