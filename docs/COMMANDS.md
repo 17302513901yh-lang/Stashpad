@@ -91,6 +91,24 @@ stashpad search sqlite --limit 1
 
 See also [get](#get), [misses](#misses) and [recall](#recall).
 
+### `passport`
+
+Your approved knowledge in one readable file, for any other AI, and back. A
+person runs it. Without `--out` (make) or `--yes` (open) it only shows what
+would happen. [PASSPORT.md](PASSPORT.md) explains the file and the choices.
+
+```sh
+stashpad passport make
+```
+
+```text
+Passport of plant-log: 2 memories, 1,843 characters (about 461 tokens).
+  decisions: backup-copy, backup-v2
+Nothing written. Add --out <file> to make it.
+```
+
+(The name is that of your project folder.) See also [export](#export) for a full backup.
+
 ### `context`
 
 What to know before you start on a task, in one block: pinned rules, memories

@@ -139,6 +139,11 @@ export function listHandoffs(dir, { all = false, now = new Date() } = {}) {
   return { label: DATA_LABEL, handoffs: all ? rows : rows.filter((r) => r.state === "open") };
 }
 
+// The text of an open handoff, for a person's own passport. Reading it here does not take it.
+export function readHandoffText(dir, id) {
+  return readAll(dir).find((r) => r.id === id)?.text ?? null;
+}
+
 /** Take a handoff exactly once. Without an id, the first open one (manual before auto, newest first). */
 export function claimHandoff(dir, { id = null, by = null, now = new Date() } = {}) {
   return withStoreLock(dir, () => {

@@ -1,10 +1,11 @@
 # Backup, restore and exports for other tools
 
-Stashpad has three kinds of export. Pick by what you want back.
+Stashpad has four kinds of export. Pick by what you want back.
 
 | You want | Command | Comes back with |
 |---|---|---|
 | A backup you can restore exactly | `stashpad export --format full --out backup.json` | `stashpad import backup.json --restore` |
+| To go on in another AI, with or without Stashpad | `stashpad passport make --out passport.md` | `stashpad passport open passport.md` ([PASSPORT.md](PASSPORT.md)) |
 | Memories as data for a script or another store | `stashpad export --out memories.jsonl` (or `--format markdown`) | `stashpad import memories.jsonl`: every line waits for review |
 | Files another tool reads | `stashpad export --format obsidian\|claude-memory\|cursor-mdc --out <folder>` | nothing: export only |
 

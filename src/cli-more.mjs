@@ -18,6 +18,7 @@ import { encryptionOf } from "./vault.mjs";
 import { projectRoot } from "./anchors.mjs";
 import { gitChangedSince, gitOpenFiles, validRevision } from "./git.mjs";
 import { decodeCursor, encodeCursor } from "./paging.mjs";
+import { MAX_PASSPORT_CHARS, MIN_PASSPORT_CHARS, makePassport, openPassport } from "./passport.mjs";
 import { VERDICTS, proposeCorrections, verifyStore } from "./verify.mjs";
 
 export const isMoreExportFormat = (format) => format === "full" || VENDOR_FORMATS.includes(format);
@@ -159,6 +160,94 @@ export function cmdImportRestore(io, dir, file, values) {
     for (const line of describePlan(done, { applied: true })) io.stdout(defuse(line));
     io.stdout(`Restored ${done.memories.add.length} memories from ${file}.${done.snapshot ? ` Undo with: stashpad restore ${done.snapshot} --yes` : ""}`);
   }
+  return 0;
+}
+
+// stashpad passport make | open: the approved knowledge in one file, to and from another AI (passport.mjs)
+export async function cmdPassport(io, dir, [action, file, ...rest], values, usageError) {
+  if (action === "make" && file === undefined) return passportMake(io, dir, values, usageError);
+  if (action === "open" && file !== undefined && rest.length === 0) return passportOpen(io, dir, file, values);
+  return usageError(io, "use: stashpad passport make [--out <file>], or: stashpad passport open <file> [--mine] [--yes]");
+}
+
+const listOf = (values) => values.flatMap((v) => v.split(",")).map((v) => v.trim()).filter(Boolean);
+const named = (ids, max = 8) => `${ids.slice(0, max).join(", ")}${ids.length > max ? ` and ${ids.length - max} more` : ""}`;
+
+function passportMake(io, dir, values, usageError) {
+  let maxChars = null;
+  if (values["max-chars"] !== undefined) {
+    maxChars = Number(values["max-chars"]);
+    if (!digits(values["max-chars"]) || maxChars < MIN_PASSPORT_CHARS || maxChars > MAX_PASSPORT_CHARS) return usageError(io, `--max-chars must be a whole number from ${MIN_PASSPORT_CHARS} to ${MAX_PASSPORT_CHARS}`);
+  }
+  if (values.out !== undefined && whatIs(values.out) !== null) return refuse(io, `refusing to overwrite ${values.out}. Choose another name.`);
+  const { text, ...made } = makePassport(dir, {
+    kinds: values.kind === undefined ? null : listOf([values.kind]),
+    exclude: listOf(values.exclude ?? []),
+    history: values.history === true,
+    handoff: values["no-handoff"] !== true,
+    maxChars,
+    cwd: io.cwd,
+  });
+  // Details of a person or a computer: the person decides, before there is a file to send.
+  const blocked = made.personal.length > 0 && values.yes !== true;
+  const write = values.out !== undefined && !blocked;
+  if (write) {
+    try {
+      writeFileSync(values.out, text, { flag: "wx" });
+    } catch (error) {
+      if (error.code === "EEXIST") return refuse(io, `refusing to overwrite ${values.out}. Choose another name.`);
+      throw error;
+    }
+  }
+  if (values.json) {
+    io.stdout(JSON.stringify(defuseValues({ status: write ? "made" : blocked && values.out !== undefined ? "needs-yes" : "dry-run", ...(write ? { out: values.out } : {}), ...made })));
+    return blocked && values.out !== undefined ? 1 : 0;
+  }
+  const names = { rules: "standing rules", decisions: "decisions", solved: "solved problems", preferences: "preferences", tasks: "tasks", facts: "facts", doubt: "in doubt", history: "no longer valid" };
+  io.stdout(defuse(`Passport of ${made.project}: ${made.count} memories, ${made.chars.toLocaleString("en")} characters (about ${made.tokens_estimate.toLocaleString("en")} tokens)${made.handoff ? ", with the open handoff" : ""}.`));
+  for (const [name, ids] of Object.entries(made.sections)) if (ids.length > 0) io.stdout(`  ${names[name]}: ${named(ids)}`);
+  for (const row of made.kept_out) io.stdout(defuse(`  kept out: ${row.id}: ${row.reason}`));
+  if (made.left_out.length > 0) io.stdout(`  left out for the size: ${named(made.left_out)}`);
+  for (const row of made.personal) io.stdout(`  personal: ${row.id} seems to hold ${row.found.join(" and ")}`);
+  for (const row of made.skipped) io.stderr(`skipped ${row.file}: ${row.reason}`);
+  if (write) {
+    io.stdout(`Wrote ${values.out}. Read it before you send it: it is plain text, and what you give another company's service is out of your hands.`);
+    io.stdout(`Another AI: paste or upload it. Another Stashpad: stashpad passport open ${values.out}`);
+  } else if (blocked) io.stdout(`${values.out === undefined ? "Nothing written." : `Not written.`} Leave those out with --exclude ${made.personal.filter((row) => row.id !== "the handoff").map((row) => row.id).join(",") || "<id>"}${made.personal.some((row) => row.id === "the handoff") ? " or --no-handoff" : ""}, or add --yes if they may go along.`);
+  else io.stdout("Nothing written. Add --out <file> to make it.");
+  return blocked && values.out !== undefined ? 1 : 0;
+}
+
+async function passportOpen(io, dir, file, values) {
+  const content = file === "-" ? await io.readStdin() : readBackupFile(file);
+  const done = openPassport(dir, content, { mine: values.mine === true, apply: values.yes === true, file: file === "-" ? "stdin" : basename(file) });
+  if (values.json) {
+    io.stdout(JSON.stringify(defuseValues(done)));
+    return done.ok ? 0 : 1;
+  }
+  const out = (line) => io.stdout(defuse(line));
+  const p = done.passport;
+  out(p.memories > 0 || p.project ? `Passport${p.project ? ` of ${p.project}` : ""}${p.made ? `, made ${p.made}` : ""}: ${p.memories} memories${p.additions ? ` and ${p.additions} new note(s) from an assistant` : ""}.` : `${p.additions} new note(s) from an assistant${done.handoff_back ? ", and where the work stopped" : ""}.`);
+  if (p.intact === false) out("It was changed after it was made, so read every proposal closely.");
+  if (done.restore) for (const line of describePlan(done.restore, { applied: values.yes === true }).slice(1)) out(line);
+  if (done.chains_cut?.length) out(`  history    not in this file for: ${named(done.chains_cut)}`);
+  const verb = values.yes === true ? "proposed" : "would be proposed";
+  for (const row of done.propose ?? []) if (values.yes !== true) out(`  ${row.replaces ? `replaces ${row.replaces}: ` : "new: "}${row.id}`);
+  if (values.yes !== true) for (const id of done.notes ?? []) out(`  note: ${id}`);
+  if (done.same?.length) out(`  already here and the same: ${done.same.length}`);
+  for (const row of done.skipped ?? []) out(`  skipped ${row.id}: ${row.reason}`);
+  for (const row of done.refused ?? []) out(`  refused ${row.id}: ${row.reason}`);
+  if (done.mode === "review" && done.pins.length) out(`  pinned there: ${named(done.pins)}. Pin them here yourself after you accept them.`);
+  if (done.mode === "review" && done.handoff) out(`  where the work stood: ${done.handoff.replace(/\s+/g, " ").slice(0, 300)}`);
+  if (values.yes !== true) {
+    if (!done.ok) out("It cannot go in as it is; nothing changed. Open it without --mine, so that what differs waits for your review.");
+    else if (done.mode === "mine") out("Nothing changed. Add --yes to put them in as your own, with their dates, trust, pins and files.");
+    else out(`${(done.propose?.length ?? 0) + (done.notes?.length ?? 0)} ${verb}. Nothing changed. Add --yes to queue them for your review${p.memories > 0 && p.intact === true ? ", or --mine --yes when this is your own passport and you trust it as it is" : ""}.`);
+    return done.ok ? 0 : 1;
+  }
+  if (done.mode === "mine") out(`Opened as your own: ${done.restore.memories.add.length} memories added.${done.restore.snapshot ? ` Undo with: stashpad restore ${done.restore.snapshot} --yes` : ""}`);
+  if (done.queued.length > 0 || done.mode === "review") out(`${done.queued.length} ${verb}. They wait for you: stashpad review -i, or stashpad ui.`);
+  if (done.handoffs.length > 0) out("Where the work stands is left as a handoff for the next session.");
   return 0;
 }
 

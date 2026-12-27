@@ -81,6 +81,7 @@ stashpad decide "We use Postgres" --why "several workers write at once" --reject
 stashpad solved "Uploads fail with EBUSY: resource busy or locked" --worked "retry the rename" --did-not-work "a longer timeout"
 npm test 2>&1 | stashpad seen -    # was this error solved before? the fix, and what was tried in vain
 stashpad handoff leave --text "Half done: auth. Next: tests."   # a note the next session reads once
+stashpad passport make --out passport.md   # your approved knowledge in one file, for any other AI (docs/PASSPORT.md)
 stashpad sync-agents AGENTS.md  # put the brief in a file agents already read (no MCP needed)
 ```
 
@@ -235,6 +236,7 @@ Imports come in as JSON Lines (`id`, `kind`, `text`, optional `valid_from`, `sou
 ## Docs
 
 - [Command reference](docs/COMMANDS.md)
+- [Memory passport: take it to another AI and back](docs/PASSPORT.md)
 - [Search words and synonyms](docs/FORMAT.md#search-words-and-synonyms)
 - [Handoffs, feedback, lint, expiry and ReversePort](docs/HANDOFFS.md)
 - [Hooks: survive compaction, pinned rules, recall per prompt](docs/HOOKS.md)

@@ -56,6 +56,7 @@ graph LR
 | `expand.mjs` | More words to look for, from the words the store uses: typing mistakes, other forms, and words written as one (Dutch, German). |
 | `fixes.mjs`, `solved.mjs` | Solved problems: the fixed layout of such a memory (problem, cause, fix, what did not work, when it holds), and finding one back from an error message. |
 | `context.mjs` | What to know before a task, within a character budget: pinned rules, the files' memories, decisions, solved problems, linked memories; what did not fit and what is no longer true is named. |
+| `passport.mjs` | The memory passport: approved knowledge in one readable file for any other AI, and back ([PASSPORT.md](PASSPORT.md)). |
 | `security.mjs` | Secret patterns, invisible characters, instruction-like text (English and Dutch), limits. |
 | `gate.mjs` | Refuses short and near-copy agent notes; names related notes a save may replace. |
 | `safety.mjs` | Store format marker, snapshots, restore, migrate, downgrade protection. |
