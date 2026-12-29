@@ -11,7 +11,7 @@
 </p>
 <p align="center"><a href="#quickstart">Quickstart</a> · <a href="#what-your-agent-gets">For agents</a> · <a href="#what-you-get">For you</a> · <a href="#how-it-compares">Compare</a> · <a href="#docs">Docs</a> · <a href="https://laaielichter.github.io/Stashpad/">Website</a></p>
 
-An agent forgets. It forgets after compaction, in the next session, and when you open another app. Stashpad keeps what matters in Markdown files in your project, and gives it back to any agent that asks: Claude Code, Codex, OpenCode, Cursor, VS Code, Gemini CLI, Copilot CLI and every other MCP client, or an agent with only a shell. No cloud, no account, no model needed.
+An agent forgets. It forgets after compaction, in the next session, and when you open another app. Stashpad keeps what matters in Markdown files in your project, and gives it back to any agent that asks: Claude Code, Codex, OpenCode, Cursor, VS Code, Gemini CLI, Copilot CLI and every other MCP client, or an agent with only a shell. No cloud, no account, no model needed. [See which clients people have tested](docs/TESTED-WITH.md).
 
 **New in 0.9.0: one memory for every agent on your computer.** `stashpad connect` puts it in the agent apps you have, `stashpad sessions` finds what was said in another app, your global rules reach every client, and search can also compare meaning with a model on your own computer. See the [changelog](CHANGELOG.md).
 
