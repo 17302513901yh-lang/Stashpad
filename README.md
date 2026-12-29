@@ -205,7 +205,7 @@ stashpad meaning --on          # another local server: --url http://127.0.0.1:12
 
 In our test, 32 questions in other words went from 4 to 15 with the right memory in the top three, with a small English
 model, and no question that the words already answered got worse ([how it was measured](docs/decisions/vectors.md)). For
-Dutch or other languages, choose a multilingual model. It is off by default, only talks to this computer, and marks what
+Dutch or other languages, choose a multilingual model, such as `bge-m3`. It is off by default, only talks to this computer, and marks what
 it found by meaning alone.
 
 ## Check it, import into it
