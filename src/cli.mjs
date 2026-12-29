@@ -78,7 +78,7 @@ export const USAGE = `Usage:
   stashpad seen "<error text>" [--limit N] [--json]   was this problem solved before? Give the error as it is, or - to read it from stdin
   stashpad get <id> [--json]
   stashpad history <id> [--json]
-  stashpad list [--all] [filters] [--json]
+  stashpad list [--limit N] [--all] [filters] [--json]
   stashpad search <words...> [--limit N] [--max-chars N] [--all] [filters] [--explain] [--json]
       filters: --kind decision,preference  --source-type user,agent  --as-of YYYY-MM-DD (what was valid that day)
                --since YYYY-MM-DD  --until YYYY-MM-DD (on valid_from)
@@ -162,7 +162,7 @@ Options:
   --source-file <path> keep a copy of the raw source in the store (up to 5 MB), linked from source_ref
   --out <file>        write the export to a file instead of the screen (refuses to overwrite)
   --reason "<why>"    why a waiting memory was rejected (kept in the audit log)
-  --limit N           maximum results for search (default 10) or audit (default 50)
+  --limit N           maximum results for list (default all), search (default 10) or audit (default 50)
   --max-chars N       brief: the size of the brief; search: a character budget for the results (whole results are left out first)
   --explain           search, recall: per memory the matched words with their weight, and what use did to the ranking
   --all               include memories that have ended
@@ -452,7 +452,7 @@ export const COMMAND_HELP = {
   ui: ["  stashpad ui [--port N] [--open]   review and look through the memories in a page on this computer (Ctrl+C stops it)"],
   audit: ["  stashpad audit [<id>] [--limit N] [--json]"],
   history: ["  stashpad history <id> [--json]"],
-  list: ["  stashpad list [--all] [filters] [--json]"],
+  list: ["  stashpad list [--limit N] [--all] [filters] [--json]"],
   link: ["  stashpad link <from-id> <to-id> [--type <word>]     link two memories (a person only; the default type is relates-to)"],
   unlink: ["  stashpad unlink <from-id> <to-id> [--type <word>]   remove the stored links between two memories"],
   links: ["  stashpad links [<id>] [--depth N] [--json]   every link, or one memory's links and the memories around it"],
@@ -998,26 +998,33 @@ function filtersFrom(values) {
 }
 
 function cmdList(io, dir, values) {
+  const limit = values.limit === undefined ? null : Number(values.limit);
+  if (limit !== null && (!isDigitsOnly(values.limit) || !Number.isSafeInteger(limit) || limit < 1)) {
+    return usageError(io, `--limit must be a positive whole number, not "${values.limit}".`);
+  }
   const badFilter = checkFilterValues(io, values);
   if (badFilter !== null) return badFilter;
   const { rows, skipped } = listMemories(dir, { ...filtersFrom(values), env: io.env });
+  const shown = limit === null ? rows : rows.slice(0, limit);
 
   for (const item of skipped) {
     io.stderr(`skipped ${item.file}: ${item.reason}`);
   }
 
   if (values.json) {
-    io.stdout(JSON.stringify(defuseValues(rows)));
+    // Keep the existing JSON array on stdout; put the count on stderr, as search does for its notes.
+    io.stdout(JSON.stringify(defuseValues(shown)));
+    if (limit !== null) io.stderr(JSON.stringify({ note: "list", shown: shown.length, total: rows.length }));
     return 0;
   }
   if (rows.length === 0) {
     io.stdout(`No memories in ${dir}${values.all ? "" : " that are current"}.`);
-    return 0;
   }
-  for (const row of rows) {
+  for (const row of shown) {
     const status = row.valid_to === null ? "current" : `ended ${row.valid_to}`;
     io.stdout(`${row.id}  ${row.kind}  since ${row.valid_from}  ${status}  ${row.trust}  ${defuse(row.summary)}`);
   }
+  if (limit !== null) io.stdout(`Showing ${shown.length} of ${rows.length} memories.`);
   return 0;
 }
 

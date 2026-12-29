@@ -120,6 +120,58 @@ test("list --json prints a parseable array", async () => {
   assert.ok(rows.some((r) => r.id === "prefs-answer-length"));
 });
 
+test("list --limit caps text and JSON output and reports the matching total (#257)", async () => {
+  const dir = freshDir();
+  cpSync(examples, dir, { recursive: true });
+
+  const full = harness();
+  assert.equal(await run(["list", "--json", "--dir", dir], full.io), 0);
+  const rows = JSON.parse(full.out[0]);
+  assert.equal(rows.length, 3);
+  assert.deepEqual(full.err, []);
+
+  const text = harness();
+  assert.equal(await run(["list", "--limit", "1", "--dir", dir], text.io), 0);
+  assert.equal(text.out.length, 2);
+  assert.ok(text.out[0].startsWith(rows[0].id + "  "));
+  assert.equal(text.out[1], "Showing 1 of 3 memories.");
+  assert.deepEqual(text.err, []);
+
+  const json = harness();
+  assert.equal(await run(["list", "--limit", "1", "--json", "--dir", dir], json.io), 0);
+  assert.deepEqual(JSON.parse(json.out[0]), rows.slice(0, 1));
+  assert.deepEqual(JSON.parse(json.err[0]), { note: "list", shown: 1, total: 3 });
+
+  const filtered = harness();
+  assert.equal(await run(["list", "--all", "--kind", "decision", "--limit", "1", "--json", "--dir", dir], filtered.io), 0);
+  assert.equal(JSON.parse(filtered.out[0]).length, 1);
+  assert.deepEqual(JSON.parse(filtered.err[0]), { note: "list", shown: 1, total: 2 });
+
+  const generous = harness();
+  assert.equal(await run(["list", "--limit", "9", "--json", "--dir", dir], generous.io), 0);
+  assert.deepEqual(JSON.parse(generous.out[0]), rows);
+  assert.deepEqual(JSON.parse(generous.err[0]), { note: "list", shown: 3, total: 3 });
+
+  const empty = harness();
+  assert.equal(await run(["list", "--limit", "1", "--json", "--dir", freshDir()], empty.io), 0);
+  assert.deepEqual(JSON.parse(empty.out[0]), []);
+  assert.deepEqual(JSON.parse(empty.err[0]), { note: "list", shown: 0, total: 0 });
+});
+
+test("list rejects invalid limit values even in an empty store (#257)", async () => {
+  const dir = freshDir();
+  for (const value of ["", "0", "-1", "1.5", "1e2", "0x10", " 2 ", "nope", "9007199254740992"]) {
+    const text = harness();
+    assert.equal(await run(["list", "--dir", dir, "--limit", value], text.io), 2, value);
+    assert.deepEqual(text.out, []);
+    assert.match(text.err.join("\n"), /--limit must be a positive whole number/);
+  }
+  const json = harness();
+  assert.equal(await run(["list", "--dir", dir, "--limit", "0", "--json"], json.io), 2);
+  assert.deepEqual(json.out, []);
+  assert.equal(JSON.parse(json.err[0]).exit_code, 2);
+});
+
 test("get of an unknown id points to list", async () => {
   const dir = freshDir();
   const { io, err } = harness();
