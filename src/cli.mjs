@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { KINDS, TRUST_BY_SOURCE, isValidDay, parseMemory } from "./memory-format.mjs";
 import { DATA_LABEL, MAX_WAITING, defuse, defuseValues, fence, findInstructionLikeText } from "./security.mjs";
 import { serveMcp } from "./mcp.mjs";
+import { forgetVectors, meaningOf } from "./meaning.mjs";
 import { runEval } from "./eval.mjs";
 import { importMemories } from "./importer.mjs";
 import { lstatSync, readFileSync, writeFileSync, existsSync } from "node:fs";
@@ -66,7 +67,7 @@ import { MAX_ERROR_CHARS, findSolved } from "./solved.mjs";
 import { hooksPaused, setHooksPaused } from "./hookswitch.mjs";
 import { statusLine } from "./statusline.mjs";
 import { clearShown, logShown, logShownBoth, shownReport } from "./shown.mjs";
-import { DEPTH_MESSAGE, cmdVerify, cmdBenchmark, cmdConnect, cmdExportMore, cmdImportRestore, cmdLinks, cmdMcpHttp, cmdPassport, cmdSessions, cmdStats, cmdSyncCheck, depthFrom, isMoreExportFormat, neighbourLines, neighbourRows } from "./cli-more.mjs";
+import { DEPTH_MESSAGE, cmdVerify, cmdBenchmark, cmdConnect, cmdExportMore, cmdImportRestore, cmdLinks, cmdMcpHttp, cmdMeaning, cmdPassport, cmdSessions, cmdStats, cmdSyncCheck, depthFrom, isMoreExportFormat, neighbourLines, neighbourRows } from "./cli-more.mjs";
 import { checkOne, shortCheck } from "./verify.mjs";
 import { addAnchors, checkAnchors, checkRequested, hashPaths, pathFromUser, projectRoot, readAnchorsFile, reanchor, refuseGlobalAnchors, removeAnchors, requestAnchors, requestedFor, setAnchors } from "./anchors.mjs";
 export const USAGE = `Usage:
@@ -145,6 +146,8 @@ export const USAGE = `Usage:
   stashpad links [<id>] [--depth N] [--json]   every link, or one memory's links and the memories around it
   stashpad sync-check [--fix] [--author on|off] [--json]   is the store ready to share through git: merge driver, conflict markers, diverged ids
   stashpad stats [--json]              a digest of the store: counts by kind, source and age, review queue, unconfirmed, never shown, most recalled, size
+  stashpad meaning [--on [--url <address>] [--model <name>]] [--off] [--json]
+                                       optional: also search by meaning, with an embedding model on this computer (Ollama, LM Studio, llama.cpp)
   stashpad sessions <words...> [--agent <app>] [--since YYYY-MM-DD] [--limit N] [--max-chars N] [--json]   what was said in earlier agent sessions in this project
   stashpad sessions --read <ref> [--max-chars N] [--json]   read around one result; --off and --on switch this lookup for this computer
   stashpad timeline [--around <id|YYYY-MM-DD>] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--days N] [--limit N] [--cursor <c>] [--json]   what happened, newest first: changes, handoffs, replaced memories
@@ -238,6 +241,8 @@ const OPTIONS = {
   undo: { type: "boolean" },
   agent: { type: "string" },
   read: { type: "string" },
+  url: { type: "string" },
+  model: { type: "string" },
   off: { type: "boolean" },
   on: { type: "boolean" },
   around: { type: "string" },
@@ -358,7 +363,7 @@ export const COMMANDS = [
   "snapshots", "restore", "migrate", "contract", "mcp", "review", "accept",
   "reject", "export", "ui", "audit", "history", "list",
   "link", "unlink", "links", "sync-check", "stats",
-  "sessions", "timeline", "verify",
+  "meaning", "sessions", "timeline", "verify",
 ];
 
 // One entry of help per command: the exact lines for it in USAGE above.
@@ -475,6 +480,10 @@ export const COMMAND_HELP = {
   verify: [
     "  stashpad verify [<id>...] [--changed] [--since <revision>] [--only broken,contradicted,drifted,confirmed,unchecked] [--propose] [--strict] [--limit N] [--cursor <c>] [--json]",
     "                                       hold memories against the code and each other: per memory a verdict, the evidence and a trust score (docs/VERIFY.md)",
+  ],
+  meaning: [
+    "  stashpad meaning [--on [--url <address>] [--model <name>]] [--off] [--json]",
+    "                                       optional: also search by meaning, with an embedding model on this computer (Ollama, LM Studio, llama.cpp)",
   ],
   sessions: [
     "  stashpad sessions <words...> [--agent <app>] [--since YYYY-MM-DD] [--limit N] [--max-chars N] [--json]   what was said in earlier agent sessions in this project",
@@ -623,7 +632,7 @@ async function cmdDecide(io, dir, words, values) {
 }
 
 // What to know before a task, within a budget.
-function cmdContext(io, dir, words, values) {
+async function cmdContext(io, dir, words, values) {
   const task = words.join(" ").trim();
   if (!task) return usageError(io, 'context needs the task, for example: stashpad context "add a retry to the upload" --files src/upload.ts');
   let maxChars = DEFAULT_CONTEXT_CHARS;
@@ -632,7 +641,9 @@ function cmdContext(io, dir, words, values) {
     if (!isDigitsOnly(values["max-chars"]) || maxChars < MIN_CONTEXT_CHARS || maxChars > MAX_CONTEXT_CHARS) return usageError(io, `--max-chars must be a whole number from ${MIN_CONTEXT_CHARS} to ${MAX_CONTEXT_CHARS}`);
   }
   const globalDir = values.global ? null : otherStore(dir, globalStore(io.env));
-  const result = taskContext(dir, task, { files: csv(values.files) ?? null, maxChars, cwd: io.cwd, globalDir });
+  const meaning = await meaningOf(dir, task, { globalDir, env: io.env });
+  if (meaning?.problem) io.stderr(`search by meaning did not work (${meaning.problem}); this is what the words found`);
+  const result = taskContext(dir, task, { files: csv(values.files) ?? null, maxChars, cwd: io.cwd, globalDir, meaning });
   const rows = Object.values(result.sections).flat();
   if (rows.length > 0) logShownBoth(dir, globalDir, { event: "cli context", rows, chars: result.chars });
   if (values.json) io.stdout(JSON.stringify(defuseValues(result)));
@@ -1041,7 +1052,7 @@ function cmdList(io, dir, values) {
   return 0;
 }
 
-function cmdSearch(io, dir, query, values) {
+async function cmdSearch(io, dir, query, values) {
   const text = query.join(" ").trim();
   if (text === "") {
     return usageError(io, 'search needs words, for example: stashpad search "database"');
@@ -1062,8 +1073,11 @@ function cmdSearch(io, dir, query, values) {
   }
 
   const globalDir = values["with-global"] ? otherStore(dir, globalStore(io.env)) : null;
+  const meaning = await meaningOf(dir, text, { globalDir, env: io.env });
+  if (meaning?.problem) io.stderr(`search by meaning did not work (${meaning.problem}); these are the results by words`);
   const { total, results, skipped, omitted, fuzzy } = rankedSearch(dir, text, {
     ...filtersFrom(values),
+    meaning,
     globalDir,
     cwd: io.cwd,
     limit,
@@ -1094,7 +1108,7 @@ function cmdSearch(io, dir, query, values) {
     io.stdout(defuse(`No memory holds these words. Close matches (fuzzy), using: ${fuzzy.corrections.map((c) => `${c.used} for ${c.asked}${c.via === "close spelling" ? "" : ` (${c.via})`}`).join(", ")}`));
   }
   for (const row of results) {
-    io.stdout(`${row.score}  ${row.id}${row.store === "global" ? " [global]" : ""}  ${row.kind}  ${defuse(row.summary)}`);
+    io.stdout(`${row.score}  ${row.id}${row.store === "global" ? " [global]" : ""}${row.meaning ? " [by meaning]" : ""}  ${row.kind}  ${defuse(row.summary)}`);
     if (row.snippet) io.stdout(`      line: ${defuse(row.snippet)}`);
     // What verify found, when the code or another memory does not bear the memory out.
     if (row.check && row.check.why) io.stdout(defuse(`      check: ${row.check.verdict}, trust ${row.check.trust_score}/100: ${row.check.why}`));
@@ -1526,9 +1540,9 @@ export async function run(argv, givenIo = defaultIo()) {
   try {
     switch (command) {
       case "search":
-        return cmdSearch(io, dir, positionals.slice(1), values);
+        return await cmdSearch(io, dir, positionals.slice(1), values);
       case "context":
-        return cmdContext(io, dir, positionals.slice(1), values);
+        return await cmdContext(io, dir, positionals.slice(1), values);
       case "decide":
         return await cmdDecide(io, dir, positionals.slice(1), values);
       case "solved":
@@ -1755,6 +1769,7 @@ export async function run(argv, givenIo = defaultIo()) {
         return cmdSyncAgents(io, dir, id);
       case "encrypt": {
         const done = encryptStore(dir, io.env);
+        forgetVectors(dir, io.env);
         io.stdout(`${done.resumed ? "Finished encrypting" : "Encrypted"} the store (${done.files} files sealed, snapshots included).`);
         io.stdout("Keep the passphrase safe. Without it nobody can read these memories, not even you.");
         return 0;
@@ -1818,6 +1833,8 @@ export async function run(argv, givenIo = defaultIo()) {
         return cmdSyncCheck(io, dir, values, usageError);
       case "stats":
         return cmdStats(io, dir, values);
+      case "meaning":
+        return await cmdMeaning(io, dir, values, usageError);
       case "sessions":
         return cmdSessions(io, dir, positionals.slice(1), values, usageError);
       case "timeline":

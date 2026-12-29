@@ -58,19 +58,19 @@ The shared [Agent Experience Standard (AXS) v0.1](https://github.com/laaielichte
 | | Stashpad | mem0 (open source) | MCP reference memory server | `CLAUDE.md` / `AGENTS.md` by hand |
 |---|---|---|---|---|
 | Needs | Node 20 | an LLM and an embedding/vector store | Node | nothing |
-| Network | none: no network calls, no telemetry | calls an LLM and embedding provider (a hosted API by default; local models can be configured) | none | none |
+| Network | none, no telemetry; search by meaning, if you switch it on, asks a model on your own computer | calls an LLM and embedding provider (a hosted API by default; local models can be configured) | none | none |
 | Account | no | no for the open-source library (the hosted platform needs one) | no | no |
 | Storage | Markdown files, one per memory | vector store (+ history DB) | one JSON Lines graph file | one Markdown file |
 | What gets saved | what a person writes, or an agent proposes and a person accepts | facts an LLM extracts from conversations | what the agent writes | what you write |
 | Agent writes | wait for a person to accept them | stored directly | stored directly | the agent can edit the file if it may write files |
-| Search | words (BM25) + synonyms; misses some rewordings | semantic (embeddings) | substring match | the agent reads all of it |
+| Search | words (BM25) + synonyms; optionally also meaning, with a local embedding model | semantic (embeddings) | substring match | the agent reads all of it |
 | Old facts | ended with dates and a supersede chain | updated or deleted | edited in place | edited by hand |
 | Stale facts | `verify` holds each memory against the code (files, scripts, packages, versions) and newer memories; verdict and trust score with every result | not checked against the code | not checked | not checked |
 | Compaction | brief and pins come back right after it; an automatic handoff is left before it; per-prompt recall starts over | depends on the client | depends on the client | yes (always loaded) |
 | Safety | review queue, secret and hidden-text checks, fenced and defused output, optional encryption | depends on setup | none built in | none |
 | License | MIT | Apache-2.0 | MIT / Apache-2.0 | – |
 
-What Stashpad does **not** do: semantic search (word search finds about 2 of 3 reworded questions in our eval), automatic extraction of memories from chats (by design), sync between computers (use git), or a shared server for a team.
+What Stashpad does **not** do: automatic extraction of memories from chats (by design), sync between computers (use git), or a shared server for a team.
 
 ## Start and end of a session
 
@@ -193,6 +193,21 @@ Eleven tools: `stashpad_context`, `stashpad_search`, `stashpad_get`, `stashpad_r
 
 For a client that wants an address instead of a command, `stashpad mcp --http [--port N]` serves the same tools over HTTP on this computer only, with a bearer token on every request. See [docs/HTTP.md](docs/HTTP.md).
 
+## Search by meaning
+
+Word search misses a question that shares no word with the memory. If you run a local model server, Stashpad can also
+compare meaning. With [Ollama](https://ollama.com):
+
+```bash
+ollama pull nomic-embed-text
+stashpad meaning --on          # another local server: --url http://127.0.0.1:1234/v1 --model <name>
+```
+
+In our test, 32 questions in other words went from 4 to 15 with the right memory in the top three, with a small English
+model, and no question that the words already answered got worse ([how it was measured](docs/decisions/vectors.md)). For
+Dutch or other languages, choose a multilingual model. It is off by default, only talks to this computer, and marks what
+it found by meaning alone.
+
 ## Check it, import into it
 
 ```bash
@@ -253,12 +268,12 @@ Imports come in as JSON Lines (`id`, `kind`, `text`, optional `valid_from`, `sou
 - [The agent tools over HTTP](docs/HTTP.md)
 - [Retrieval scores on public benchmarks](docs/BENCHMARKS.md)
 - [Search backend decision](docs/decisions/search-backend.md)
-- [No vector search for now](docs/decisions/vectors.md)
+- [Word search by default, meaning when you switch it on](docs/decisions/vectors.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md). Code is ported with `npm run port`, which refuses any license except MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause and ISC.
 
 ## FAQ
 
-**Does Stashpad send anything anywhere?** No. It makes no network calls, calls no model and has no telemetry. The review page listens only on this computer. The log of what was shown to an agent (`stashpad shown`) stays in the store, holds ids and sizes only, and is kept out of git.
+**Does Stashpad send anything anywhere?** No. It makes no network calls, calls no model and has no telemetry. If you switch on [search by meaning](#search-by-meaning), it asks an embedding model on your own computer, and refuses an address anywhere else. The review page listens only on this computer. The log of what was shown to an agent (`stashpad shown`) stays in the store, holds ids and sizes only, and is kept out of git.
 
 **Where are my memories?** In `.stashpad/memories` of your project (`stashpad where` tells you). They are Markdown files you can open, edit and commit.
 

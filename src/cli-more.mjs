@@ -18,6 +18,7 @@ import { DATA_LABEL, defuse, defuseValues, fence } from "./security.mjs";
 import { describeStats, storeStats } from "./stats.mjs";
 import { listMemories } from "./store.mjs";
 import { setAuditAuthor, syncCheck } from "./synccheck.mjs";
+import { DEFAULT_MEANING, buildMeaning, localAddress, meaningSettings, setMeaning, tryMeaning } from "./meaning.mjs";
 import { VENDOR_FORMATS, vendorExport } from "./vendor.mjs";
 import { encryptionOf } from "./vault.mjs";
 import { projectRoot } from "./anchors.mjs";
@@ -522,4 +523,34 @@ export function cmdSessions(io, dir, words, values, usageError) {
     io.stdout(`${found.sessions} session(s) searched${note}${found.more ? `, ${found.more} more match(es)` : ""}. Read around one: stashpad sessions --read ${found.results[0].ref}`);
   }
   return 0;
+}
+
+// "stashpad meaning": see meaning.mjs.
+export async function cmdMeaning(io, dir, values, usageError) {
+  if (values.on && values.off) return usageError(io, "meaning takes --on or --off, not both.");
+  if (!values.on && (values.url !== undefined || values.model !== undefined)) return usageError(io, "--url and --model go with --on.");
+  const say = (state, text) => {
+    io.stdout(values.json ? JSON.stringify(state) : text);
+    return 0;
+  };
+  if (values.off) {
+    setMeaning(null, io.env);
+    return say({ meaning: "off" }, "Search by meaning is off, and its vectors are removed. Searching by words works as before.");
+  }
+  if (!values.on) {
+    const now = meaningSettings(io.env);
+    return now
+      ? say({ meaning: "on", ...now }, `Search by meaning is on: ${now.model} at ${now.url}`)
+      : say({ meaning: "off" }, `Search by meaning is off. With Ollama: "ollama pull ${DEFAULT_MEANING.model}", then "stashpad meaning --on". Another local server: --url <address> --model <name>`);
+  }
+  const settings = { url: localAddress(values.url ?? DEFAULT_MEANING.url), model: values.model ?? DEFAULT_MEANING.model };
+  try {
+    await tryMeaning(settings);
+    const { memories, made } = await buildMeaning(dir, settings, { env: io.env, onProgress: (done, all) => all > 100 && io.stderr(`${done} of ${all} memories`) });
+    setMeaning(settings, io.env);
+    return say({ meaning: "on", ...settings, memories, embedded: made }, `Search by meaning is on: ${settings.model} at ${settings.url}, ${memories} memories in this store ready. Results that share no word with a question are marked.`);
+  } catch (error) {
+    if (error instanceof StoreError) throw error;
+    throw new StoreError(`search by meaning stays off: ${settings.model} at ${settings.url} does not work: ${error.message}`);
+  }
 }

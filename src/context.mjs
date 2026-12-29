@@ -77,7 +77,7 @@ function globalEntries(globalDir, own, today) {
 //
 // globalDir adds the global store (what is true in every project): its pinned rules after the
 // project's own, and its memories in the one ranking. They carry store: "global".
-export function taskContext(dir, task, { files = null, maxChars = DEFAULT_CONTEXT_CHARS, cwd = process.cwd(), today = todayIso(), globalDir = null } = {}) {
+export function taskContext(dir, task, { files = null, maxChars = DEFAULT_CONTEXT_CHARS, cwd = process.cwd(), today = todayIso(), globalDir = null, meaning = null } = {}) {
   const request = String(task ?? "").trim().slice(0, 4000);
   if (request === "") throw new StoreError("say what the task is, in a sentence or a few words.");
   const root = projectRoot(dir, cwd);
@@ -143,18 +143,18 @@ export function taskContext(dir, task, { files = null, maxChars = DEFAULT_CONTEX
   for (const { id, why } of anchored) place("files", id, why);
 
   // The task's own words, judged as recall does; the best of the rest go last.
-  const { results } = rankedSearch(dir, request, { limit: 30, explain: true, cwd, globalDir });
+  const { results } = rankedSearch(dir, request, { limit: 30, explain: true, cwd, globalDir, meaning });
   const how = { short: new Set(keyTerms(request)).size <= 2, why: WHY_QUESTION.test(request) };
   const unsure = [];
   for (const row of results) {
-    if (!row.fuzzy && judge(globalIds.has(row.id) ? globalDir : dir, row, how).clear) place("task", row.id, `matches: ${row.snippet_terms.slice(0, 5).join(", ") || row.id}`);
+    if (!row.fuzzy && !row.meaning && judge(globalIds.has(row.id) ? globalDir : dir, row, how).clear) place("task", row.id, `matches: ${row.snippet_terms.slice(0, 5).join(", ") || row.id}`);
     else unsure.push(row);
   }
   const base = [...found.files, ...found.task].map((row) => row.id).filter((id) => !globalIds.has(id));
   if (base.length > 0) {
     for (const n of neighboursOf(dir, base, 1, { today }).neighbours) if (n.current) place("linked", n.id, `${n.via.from} ${n.via.type} ${n.via.to}`);
   }
-  for (const row of unsure.slice(0, MAX_MAYBE)) place("maybe", row.id, row.fuzzy ? "close words only" : `matches: ${row.snippet_terms.slice(0, 5).join(", ")}`);
+  for (const row of unsure.slice(0, MAX_MAYBE)) place("maybe", row.id, row.meaning ? "close in meaning, no word in common" : row.fuzzy ? "close words only" : `matches: ${row.snippet_terms.slice(0, 5).join(", ")}`);
 
   // Fill the budget, part by part.
   const handoff = openHandoffSummary(dir);

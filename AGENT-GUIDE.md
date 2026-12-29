@@ -9,7 +9,7 @@ and a person decides what is kept. Read this once, then use the table below.
 |---|---|---|
 | know what matters before you start on a task | `stashpad_context` with `task` (and `files`) | one block within a budget: the person's rules, what is known about the files, decisions, solved problems, what no longer holds |
 | everything about one thing (name, tool, file) | `stashpad_about` | memories that mention it, and related things |
-| find earlier facts | `stashpad_search` | ranked, current memories with ids and the matching line; optional `kind`, `as_of` (what was valid on a date), `max_chars`, `explain`, `cursor`; `fuzzy: true` marks a guess on close words |
+| find earlier facts | `stashpad_search` | ranked, current memories with ids and the matching line; optional `kind`, `as_of` (what was valid on a date), `max_chars`, `explain`, `cursor`; `fuzzy: true` marks a guess on close words, `meaning: true` one that shares no word with your query (only when the person switched search by meaning on) |
 | read one memory, or several | `stashpad_get` | text, source, dates, trust; `ids` reads up to 20 in one call |
 | see what is new | `stashpad_recent` | current memories, newest first; `cursor` for the next page |
 | keep a new fact | `stashpad_save` | queued for a person to accept; name the files it is about in `files` |

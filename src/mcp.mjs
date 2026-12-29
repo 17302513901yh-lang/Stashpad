@@ -29,6 +29,7 @@ import { timeline } from "./timeline.mjs";
 import { decodeCursor, encodeCursor } from "./paging.mjs";
 import { checkOne, shortCheck, verificationDigest, verifier } from "./verify.mjs";
 import { DEFAULT_PAST_CHARS, PAST_AGENTS, readSession, searchSessions } from "./pastsessions.mjs";
+import { meaningOf, meaningSettings } from "./meaning.mjs";
 import { CAPABILITIES, EXTRA_METHODS, OUTPUT_SCHEMAS, extraMethod, supportsStructured } from "./mcp-extras.mjs";
 import { INSTRUCTIONS, PROTOCOL_VERSIONS, SERVER_INFO, claimedVersion, discoverResult, isModern, modernProblem, modernReply } from "./mcp-protocol.mjs";
 
@@ -364,7 +365,7 @@ function checkArguments(tool, args) {
 
 // globalCandidate: where the global store would be. It is looked at on every call, so a first global
 // memory is found without a restart. The read tools use both stores; every write goes to the project.
-function callTool(name, args, dir, globalCandidate = null) {
+function callTool(name, args, dir, globalCandidate = null, meaning = null) {
   try {
     const globalDir = otherStore(dir, globalCandidate);
     const tool = TOOLS.find((t) => t.name === name);
@@ -393,16 +394,18 @@ function callTool(name, args, dir, globalCandidate = null) {
           kinds: args.kind ? [String(args.kind)] : null,
           asOf: args.as_of ? String(args.as_of) : null,
           globalDir,
+          meaning,
         });
         const { total, results } = found;
         // A fuzzy answer is still a miss for the words asked for.
-        if (results.length === 0 || found.fuzzy) logMiss(dir, String(args.query));
+        if (results.length === 0 || found.fuzzy || results.every((row) => row.meaning)) logMiss(dir, String(args.query));
         const reply = jsonResult({
           label: DATA_LABEL,
           searched: total,
           matched: found.matched,
           results,
           ...(found.fuzzy ? { fuzzy: { note: "No memory holds the words asked for; these match close words instead.", corrections: found.fuzzy.corrections } } : {}),
+          ...(meaning?.problem ? { meaning_unavailable: meaning.problem } : {}),
           ...(found.omitted > 0 ? { omitted: found.omitted } : {}),
           ...(found.more ? { next_cursor: encodeCursor(offset + results.length, request) } : {}),
         });
@@ -412,7 +415,7 @@ function callTool(name, args, dir, globalCandidate = null) {
       case "stashpad_context": {
         requireArgs(name, args, ["task"]);
         if (args.files !== undefined && (!Array.isArray(args.files) || args.files.some((f) => typeof f !== "string"))) throw new StoreError("files must be a list of project paths.");
-        const { text, sections, ...rest } = taskContext(dir, args.task, { files: args.files ?? null, maxChars: wholeArg("max_chars", args.max_chars, MIN_CONTEXT_CHARS, MAX_CONTEXT_CHARS) ?? DEFAULT_CONTEXT_CHARS, globalDir });
+        const { text, sections, ...rest } = taskContext(dir, args.task, { files: args.files ?? null, maxChars: wholeArg("max_chars", args.max_chars, MIN_CONTEXT_CHARS, MAX_CONTEXT_CHARS) ?? DEFAULT_CONTEXT_CHARS, globalDir, meaning });
         // The text already holds every line; the structure adds only which memory is in which part.
         const ids = Object.fromEntries(Object.entries(sections).map(([part, rows]) => [part, rows.map((row) => row.id)]));
         logShownBoth(dir, globalDir, { event: "mcp context", rows: Object.values(sections).flat(), chars: text.length });
@@ -631,7 +634,7 @@ function answer(message, context) {
       // outputSchema is only sent to clients on a protocol version that defines it.
       return reply({ tools: supportsStructured(context.protocolVersion) ? TOOLS : TOOLS.map(({ outputSchema, ...tool }) => tool) });
     case "tools/call": {
-      const { structuredContent, ...plain } = callTool(params?.name, params?.arguments ?? {}, dir, context.globalDir);
+      const { structuredContent, ...plain } = callTool(params?.name, params?.arguments ?? {}, dir, context.globalDir, context.meaning);
       return reply(structuredContent !== undefined && supportsStructured(context.protocolVersion) ? { ...plain, structuredContent } : plain);
     }
     default:
@@ -647,9 +650,32 @@ function answer(message, context) {
 
 // Serves JSON-RPC over stdio until the input closes. Only protocol messages go to output.
 // globalDir: where the global store is, for a server of a project; it need not exist yet.
+// The text a call looks up by words, when search by meaning is on and can add to it; else null.
+function lookedUp(message) {
+  if (message?.method !== "tools/call" || message.id === undefined || meaningSettings() === null) return null;
+  const { name, arguments: args } = message.params ?? {};
+  const text = name === "stashpad_search" && args?.solved !== true ? args?.query : name === "stashpad_context" ? args?.task : null;
+  return typeof text === "string" && text.length <= MAX_TEXT_CHARS ? text : null;
+}
+
+// handleMessage for a transport that can wait: the model is asked first, and only then the message is
+// handled. Returns the reply itself, or a promise of it when there is something to wait for.
+export function answerMessage(message, context) {
+  const text = lookedUp(message);
+  if (text === null) return handleMessage(message, context);
+  return meaningOf(context.dir, text, { globalDir: otherStore(context.dir, context.globalDir) }).then((meaning) => handleMessage(message, { ...context, meaning }));
+}
+
 export function serveMcp({ dir, input, output, globalDir = null }) {
   let buffer = "";
   const context = { dir, globalDir };
+  let waiting = null;
+  const settle = (promise) => {
+    const mine = promise.catch((error) => process.stderr.write(`stashpad: ${error.message}\n`)).then(() => {
+      if (waiting === mine) waiting = null;
+    });
+    return mine;
+  };
   input.setEncoding("utf8");
   input.on("data", (chunk) => {
     buffer += chunk;
@@ -667,9 +693,17 @@ export function serveMcp({ dir, input, output, globalDir = null }) {
         output.write(`${JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } })}\n`);
         continue;
       }
-      const reply = handleMessage(message, context);
-      if (reply !== null) output.write(`${JSON.stringify(reply)}\n`);
+      // Answers go out in the order of the questions, also when one of them has to wait.
+      const respond = () => {
+        const send = (reply) => void (reply !== null && output.write(`${JSON.stringify(reply)}\n`));
+        const reply = answerMessage(message, context);
+        return reply instanceof Promise ? reply.then(send) : send(reply);
+      };
+      if (waiting === null) {
+        const wait = respond();
+        if (wait instanceof Promise) waiting = settle(wait);
+      } else waiting = settle(waiting.then(respond));
     }
   });
-  return new Promise((resolve) => input.on("end", resolve));
+  return new Promise((resolve) => input.on("end", () => (waiting === null ? resolve() : waiting.then(resolve))));
 }

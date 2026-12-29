@@ -1,5 +1,5 @@
 // The agent tools over HTTP, for clients that cannot start a program: "stashpad mcp --http".
-// It is the same server as the stdio one (every message goes through handleMessage); only the
+// It is the same server as the stdio one (every message goes through answerMessage); only the
 // transport differs. MCP streamable HTTP, the plain part of it: one endpoint, POST /mcp, one JSON-RPC
 // message (or a batch) in, one JSON answer out. No event stream: the server never sends a message on
 // its own, so GET /mcp answers 405, which the protocol allows.
@@ -16,7 +16,7 @@
 import { randomBytes, timingSafeEqual, createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { StoreError } from "./errors.mjs";
-import { handleMessage } from "./mcp.mjs";
+import { answerMessage } from "./mcp.mjs";
 import { MODERN_VERSIONS, PROTOCOL_VERSIONS, headerProblem, isModern, modernProblem, unsupported } from "./mcp-protocol.mjs";
 import { dropRestOfBody, hostAllowed, originAllowed } from "./ui.mjs";
 
@@ -115,20 +115,24 @@ async function handle(req, res, ctx) {
   if (Array.isArray(message)) {
     if (message.length === 0 || message.length > MAX_BATCH) return send(res, 400, rpcError(-32600, `a batch holds 1 to ${MAX_BATCH} messages`));
     if (message.some(isModern)) return send(res, 400, rpcError(-32600, "send one request at a time; MCP 2026-07-28 has no batches"));
-    const replies = message.map((m) => handleMessage(m, context)).filter((r) => r !== null);
+    const replies = [];
+    for (const m of message) {
+      const one = await answerMessage(m, context);
+      if (one !== null) replies.push(one);
+    }
     return replies.length === 0 ? send(res, 202, null) : send(res, 200, replies);
   }
-  const reply = handleMessage(message, context);
+  const reply = await answerMessage(message, context);
   // A notification has no answer: 202 Accepted with no body.
   return reply === null ? send(res, 202, null) : send(res, 200, reply);
 }
 
 // One modern request (MCP 2026-07-28): its headers must say the same as its body, and the status of
 // the answer says what kind of problem there is.
-function sendModern(req, res, message, ctx) {
+async function sendModern(req, res, message, ctx) {
   const problem = headerProblem(req.headers, message) ?? modernProblem(message);
   if (problem) return send(res, 400, { jsonrpc: "2.0", id: message.id ?? null, error: problem });
-  const reply = handleMessage(message, { dir: ctx.dir, globalDir: ctx.globalDir });
+  const reply = await answerMessage(message, { dir: ctx.dir, globalDir: ctx.globalDir });
   if (reply === null) return send(res, 202, null);
   return send(res, reply.error?.code === -32601 ? 404 : 200, reply);
 }

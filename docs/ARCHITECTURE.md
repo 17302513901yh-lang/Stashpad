@@ -88,6 +88,7 @@ graph LR
 | `decisions.mjs`, `anchors.mjs` | Decisions as memories with a fixed layout; file anchors: what a memory's files looked like when saved. |
 | `git.mjs` | The little Stashpad asks git: the branch, which files are not committed, which files differ since a revision, and the earlier version of a file by its blob id (for `verify`). |
 | `sessions.mjs`, `shown.mjs` | Per-session hook state; what Stashpad already put in front of an agent. |
+| `meaning.mjs` | Optional search by meaning: the setting of this computer, the local embedding model, the kept vectors, and how they join the word ranking. |
 | `pastsessions.mjs` | `stashpad sessions` and `stashpad_sessions`: finds this project's session files of six agent apps, reads what was said, and searches it with the same word search. Reads only. |
 | `clients.mjs`, `connect.mjs` | `stashpad connect`: the table of agent apps (settings file, shape of an entry, which store fits), and the plan, write, repair and undo of that one entry. |
 | `setup.mjs`, `statusline.mjs` | The settings that connect an agent client; the one-line status bar for an agent app. |
@@ -139,5 +140,6 @@ graph LR
   one `<stashpad-data>` block; in all recalled text, tags that could pass for harness text (`</system-reminder>`,
   `<system>`, `<instructions>`, `</stashpad-data>`, …) lose their `<` (it becomes `‹`), and control characters are
   removed. Such tags are also flagged at write time, so review shows them.
-- No network access, no model calls, no telemetry.
+- No network access, no model calls, no telemetry. The one exception is off until a person switches it on:
+  `meaning.mjs` asks an embedding model on a loopback address.
 - Encryption is optional and off by default; when on, every data file and snapshot is sealed.

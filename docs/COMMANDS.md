@@ -891,6 +891,21 @@ memories themselves. The examples reuse the fictional plant log from
 [Try the examples](#try-the-examples); `<store>` is your store directory,
 `<node>` your Node executable and `<checkout>` your source checkout.
 
+### `meaning`
+
+Optional: next to the words, also compare the meaning of a question with the memories, using an embedding model on this
+computer. Without options it says whether it is on. `--on` tries the model, prepares this store and keeps the choice for
+this computer (default: Ollama with `nomic-embed-text`; `--url` and `--model` for another). `--off` removes the vectors.
+`STASHPAD_MEANING=off` switches it off for one process. Why it works this way: [decisions/vectors.md](decisions/vectors.md).
+
+```sh
+stashpad meaning
+```
+
+```text
+Search by meaning is off. With Ollama: "ollama pull nomic-embed-text", then "stashpad meaning --on". Another local server: --url <address> --model <name>
+```
+
 ### `sessions`
 
 Look something up in the earlier sessions of the agent apps on this computer, for this project only. `--agent` keeps to
