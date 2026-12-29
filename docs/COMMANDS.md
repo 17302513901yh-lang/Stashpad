@@ -63,7 +63,11 @@ See also [get](#get).
 ### `list`
 
 List current memories without a search query. Filter by kind or add `--all`
-to include ended memories.
+to include ended memories. By default all matching memories are shown.
+Use `--limit N` (a positive whole number) to show at most N matching memories
+and a count of how many are shown out of the matching total. With `--json`,
+stdout remains an array of memories; when a limit is supplied, stderr also
+gets a JSON note with `note: "list"`, `shown` and `total`.
 
 ```sh
 stashpad list --kind decision
@@ -865,7 +869,7 @@ stashpad contract
 ```
 
 ```text
-Stashpad 0.9.0, store format 1
+Stashpad 0.9.1, store format 1
 stashpad_search(as_of, cursor, explain, kind, limit, max_chars, query, solved)  required: query
 stashpad_context(files, max_chars, task)  required: task
 stashpad_get(depth, id, ids, verify)  required:
@@ -1022,7 +1026,7 @@ stashpad doctor
 ```
 
 ```text
-Stashpad 0.9.0, store: <store> (STASHPAD_DIR)
+Stashpad 0.9.1, store: <store> (STASHPAD_DIR)
 OK    node: Node v22.23.4
 OK    self-test: save, search and get work; 9 agent tools are served
 OK    store: <store> can be read and written

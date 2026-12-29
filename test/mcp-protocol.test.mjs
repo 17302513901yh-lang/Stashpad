@@ -10,6 +10,13 @@ import { TOOLS, handleMessage, serveMcp } from "../src/mcp.mjs";
 import { listPending, saveMemory } from "../src/store.mjs";
 import { VERSION } from "../src/version.mjs";
 
+// All that was written. Since Node 26 one read() gives one chunk, not everything there is.
+const everything = (stream) => {
+  let text = "";
+  for (let chunk = stream.read(); chunk !== null; chunk = stream.read()) text += chunk;
+  return text;
+};
+
 const MODERN = "2026-07-28";
 const envelope = (version = MODERN) => ({
   "io.modelcontextprotocol/protocolVersion": version,
@@ -99,7 +106,7 @@ test("stdio: both generations on one connection, one message per line", async ()
   send({ jsonrpc: "2.0", id: 4, method: "tools/list" });
   input.end();
   await served;
-  const replies = String(output.read()).trim().split("\n").map((line) => JSON.parse(line));
+  const replies = everything(output).trim().split("\n").map((line) => JSON.parse(line));
   assert.deepEqual(replies.map((r) => r.id), ["d", 1, 2, 3, 4]);
   assert.equal(replies[2].result.tools[0].outputSchema, undefined);
   assert.ok(replies[3].result.tools[0].outputSchema);

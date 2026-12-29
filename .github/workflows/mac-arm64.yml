@@ -1,0 +1,26 @@
+name: Mac arm64
+
+# The whole test suite on a Mac with an Apple processor, once a week and by hand.
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: macos-latest / Node 22
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+      - name: Show failing tests as annotations
+        if: failure()
+        shell: bash
+        run: node scripts/ci-annotate.mjs
+      - run: npm run build

@@ -11,11 +11,11 @@
 </p>
 <p align="center"><a href="#quickstart">Quickstart</a> · <a href="#what-your-agent-gets">For agents</a> · <a href="#what-you-get">For you</a> · <a href="#how-it-compares">Compare</a> · <a href="#docs">Docs</a> · <a href="https://laaielichter.github.io/Stashpad/">Website</a></p>
 
-An agent forgets. It forgets after compaction, in the next session, and when you open another app. Stashpad keeps what matters in Markdown files in your project, and gives it back to any agent that asks: Claude Code, Codex, OpenCode, Cursor, VS Code, Gemini CLI, Copilot CLI and every other MCP client, or an agent with only a shell. No cloud, no account, no model needed.
+An agent forgets. It forgets after compaction, in the next session, and when you open another app. Stashpad keeps what matters in Markdown files in your project, and gives it back to any agent that asks: Claude Code, Codex, OpenCode, Cursor, VS Code, Gemini CLI, Copilot CLI and every other MCP client, or an agent with only a shell. No cloud, no account, no model needed. [See which clients people have tested](docs/TESTED-WITH.md).
 
 **New in 0.9.0: one memory for every agent on your computer.** `stashpad connect` puts it in the agent apps you have, `stashpad sessions` finds what was said in another app, your global rules reach every client, and search can also compare meaning with a model on your own computer. See the [changelog](CHANGELOG.md).
 
-Quick start in other languages: [Bahasa Indonesia](docs/README.id.md) · [简体中文](docs/README.zh-CN.md) · [Español](docs/README.es.md) · [Deutsch](docs/README.de.md) · [Türkçe](docs/README.tr.md) · [Français](docs/README.fr.md).
+Quick start in other languages: [Bahasa Indonesia](docs/README.id.md) · [简体中文](docs/README.zh-CN.md) · [Español](docs/README.es.md) · [Deutsch](docs/README.de.md) · [Türkçe](docs/README.tr.md) · [Français](docs/README.fr.md) · [Čeština](docs/README.cs.md).
 
 ## Quickstart
 
@@ -300,7 +300,7 @@ Ideas, bug reports and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBU
 
 If Stashpad is useful to you, a ⭐ on [GitHub](https://github.com/laaielichter/Stashpad) helps other people find it.
 
-Thanks to everyone who has contributed: [@17302513901yh-lang](https://github.com/17302513901yh-lang), [@ocakciomursel-pixel](https://github.com/ocakciomursel-pixel), [@jay23606](https://github.com/jay23606), [@Daiyuanranfeng](https://github.com/Daiyuanranfeng), [@sunxiuguo](https://github.com/sunxiuguo), [@harshitNegi0001](https://github.com/harshitNegi0001), [@ghozali25](https://github.com/ghozali25), [@bfs2021](https://github.com/bfs2021), [@Aaqibhafeezkhan](https://github.com/Aaqibhafeezkhan), [@abhicodes-007](https://github.com/abhicodes-007), [@Aadithya-kl](https://github.com/Aadithya-kl), [@Beehtrix](https://github.com/Beehtrix), [@DesolateYH](https://github.com/DesolateYH), [@haseemajaz](https://github.com/haseemajaz), [@monkey9-Cyber-cat-Spidy](https://github.com/monkey9-Cyber-cat-Spidy), [@gardemia-desing](https://github.com/gardemia-desing), [@Jacethejace](https://github.com/Jacethejace), [@Bluesachinkr](https://github.com/Bluesachinkr) and [@goooseby](https://github.com/goooseby).
+Thanks to everyone who has contributed: [@17302513901yh-lang](https://github.com/17302513901yh-lang), [@ocakciomursel-pixel](https://github.com/ocakciomursel-pixel), [@jay23606](https://github.com/jay23606), [@Daiyuanranfeng](https://github.com/Daiyuanranfeng), [@sunxiuguo](https://github.com/sunxiuguo), [@harshitNegi0001](https://github.com/harshitNegi0001), [@ghozali25](https://github.com/ghozali25), [@bfs2021](https://github.com/bfs2021), [@Aaqibhafeezkhan](https://github.com/Aaqibhafeezkhan), [@abhicodes-007](https://github.com/abhicodes-007), [@Aadithya-kl](https://github.com/Aadithya-kl), [@Beehtrix](https://github.com/Beehtrix), [@DesolateYH](https://github.com/DesolateYH), [@haseemajaz](https://github.com/haseemajaz), [@monkey9-Cyber-cat-Spidy](https://github.com/monkey9-Cyber-cat-Spidy), [@gardemia-desing](https://github.com/gardemia-desing), [@Jacethejace](https://github.com/Jacethejace), [@Bluesachinkr](https://github.com/Bluesachinkr), [@goooseby](https://github.com/goooseby), [@AryanPatel03](https://github.com/AryanPatel03), [@Sinan2114](https://github.com/Sinan2114), [@tondad80-dev](https://github.com/tondad80-dev) and [@jsksjosk199-lang](https://github.com/jsksjosk199-lang).
 
 ## License
 

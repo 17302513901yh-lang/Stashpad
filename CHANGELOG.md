@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.1
+
+- **`stashpad list --limit N`** shows at most N memories and says how many there are in all. The option was accepted before, but did nothing. Thanks to @AryanPatel03! (#257, #284)
+- **A wrong `export --format` now names all six formats,** not two of them, before anything else is said. Thanks to @AryanPatel03! (#259, #287)
+- **`stashpad doctor --client` and `stashpad connect` no longer crash when the server stops at once.** They tell you that it stopped, with its exit code and error output. (#298)
+- **More failures of `doctor` are covered by tests:** a server that stays silent, one that prints something else, a protocol error, and a file where the store should be. Thanks to @Sinan2114! (#282, #285)
+- **The README quick start in Czech** (`docs/README.cs.md`). Thanks to @tondad80-dev! (#78, #286)
+- **The Simplified Chinese quick start follows 0.9,** with `connect` and a table of what each agent tool is for. Thanks to @jsksjosk199-lang! (#279, #299)
+- **`docs/TESTED-WITH.md`: which agents people have really run Stashpad with.** The first row is Codex CLI. Thanks to @jsksjosk199-lang! (#50, #300)
+- **The tests also run on Node 26.** Two of them read their own output wrongly there; the server itself was fine. Thanks to @Sinan2114 for finding it! (#298)
+
 ## 0.9.0
 
 - **The current MCP protocol (2026-07-28), next to the four before it.** An agent that only speaks the new version could not connect. Both now work on one connection, over stdio and HTTP. Every client also gets a few lines on when to look something up, propose a memory or leave a handoff, and answers are shorter: about a third in a search with six results. (#196)
