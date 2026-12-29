@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.0
+
+- **The current MCP protocol (2026-07-28), next to the four before it.** An agent that only speaks the new version could not connect. Both now work on one connection, over stdio and HTTP. Every client also gets a few lines on when to look something up, propose a memory or leave a handoff, and answers are shorter: about a third in a search with six results. (#196)
+- **`stashpad connect`: every agent app at once.** It finds the agent apps on your computer, shows what it would add to their settings, and does it with `--yes`; `--undo` takes it out. It knows 24 apps, touches only its own entry and keeps a copy of each file. (#196)
+- **Your global store in every client.** The read tools rank it with the project's memories as one list, marked `global`. Thanks to @Bluesachinkr for the report and the discussion! (#23, #196)
+- **`stashpad sessions` and the tool `stashpad_sessions`: what was said in earlier sessions,** in Claude Code, Codex, Gemini CLI, Qwen Code, Copilot CLI and pi, for this project only. Read only, nothing is copied, known secrets are masked, and `--off` switches it off. This is the eleventh agent tool. (#196)
+- **Optional search by meaning** (`stashpad meaning --on`) with an embedding model on your own computer: Ollama, LM Studio or llama.cpp. Off by default, and it refuses an address anywhere else. What was measured is in `docs/decisions/vectors.md`. (#196)
+- **Import from the MCP reference memory server:** its graph file becomes one fact per entity, waiting for your review. Thanks to @goooseby! (#22, #195)
+
 ## 0.8.0
 
 - **The memory passport: your approved knowledge in one file, for any other AI.** `stashpad passport make --out passport.md` writes a readable Markdown file with your pinned rules, decisions with what was rejected, solved problems with what did not work, facts, and where the work stands. Any assistant can go on from it, pasted or uploaded, with or without Stashpad. Without `--out` it only shows what goes in. `--kind`, `--exclude`, `--history`, `--no-handoff` and `--max-chars` choose what does. (#193)

@@ -16,7 +16,7 @@
 
 Works with Claude Code, Codex, OpenCode, Cursor, VS Code, Gemini CLI and any other MCP client, or with no MCP at all (plain commands and an `AGENTS.md` block). No model, no cloud, no dependencies: Node 20 or newer.
 
-**New in 0.6.0: memory that is checked against the code.** `stashpad verify` holds every memory against the repository as it is now and gives it a verdict (`confirmed`, `drifted`, `broken`, `contradicted` or `unchecked`), the evidence and a trust score from 0 to 100. The verdict comes with every search result and every `get`, and fixes go to the review queue, never straight into the store. See [Memory that stays true](#memory-that-stays-true).
+**New in 0.9.0: one memory for every agent on your computer.** `stashpad connect` puts it in the agent apps you have, `stashpad sessions` finds what was said in another app, your global rules reach every client, and search can also compare meaning with a model on your own computer. See the [changelog](CHANGELOG.md).
 
 Quick start in other languages: [Bahasa Indonesia](docs/README.id.md) · [简体中文](docs/README.zh-CN.md) · [Español](docs/README.es.md) · [Deutsch](docs/README.de.md) · [Türkçe](docs/README.tr.md) · [Français](docs/README.fr.md).
 
