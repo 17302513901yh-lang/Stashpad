@@ -13,6 +13,13 @@ import { localAddress, meaningOf, meaningSettings, setMeaning } from "../src/mea
 import { rankedSearch } from "../src/rank.mjs";
 import { saveMemory } from "../src/store.mjs";
 
+// All that was written. Since Node 26 one read() gives one chunk, not everything there is.
+const everything = (stream) => {
+  let text = "";
+  for (let chunk = stream.read(); chunk !== null; chunk = stream.read()) text += chunk;
+  return text;
+};
+
 // A model of three subjects: enough to say that "appearance" and "theme" are close.
 const SUBJECTS = [/theme|dark|visual|appearance/i, /database|postgres|sqlite|rows/i, /deploy|release|ship/i];
 const vector = (text) => [...SUBJECTS.map((s) => (text.match(new RegExp(s, "gi")) ?? []).length), 0.1];
@@ -153,7 +160,7 @@ test("over MCP the answers keep the order of the questions, and the last one is 
     ask(3, "stashpad_search", { query: "visual appearance" });
     input.end();
     await served;
-    const replies = output.read().toString().trim().split("\n").map((line) => JSON.parse(line));
+    const replies = everything(output).trim().split("\n").map((line) => JSON.parse(line));
     assert.deepEqual(replies.map((r) => r.id), [1, 2, 3]);
     assert.equal(JSON.parse(replies[2].result.content[0].text).results[0].meaning, true);
   } finally {

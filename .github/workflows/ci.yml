@@ -19,11 +19,11 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         node: [20, 22]
-        # One macOS job per kind of processor. The arm64 machines are scarce, and a job that finds
-        # none in time is cancelled by GitHub, so there is only one of those.
+        # The Mac here has an Intel processor. Arm64 Macs are so scarce that GitHub cancels jobs that wait
+        # for one, so those run the same tests once a week: mac-arm64.yml.
         include:
-          - { os: macos-latest, node: 22 }
-          - { os: macos-26-intel, node: 20 }
+          - { os: ubuntu-latest, node: 26 }
+          - { os: macos-26-intel, node: 22 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

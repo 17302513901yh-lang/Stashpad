@@ -8,6 +8,8 @@
 - **More failures of `doctor` are covered by tests:** a server that stays silent, one that prints something else, a protocol error, and a file where the store should be. Thanks to @Sinan2114! (#282, #285)
 - **The README quick start in Czech** (`docs/README.cs.md`). Thanks to @tondad80-dev! (#78, #286)
 - **The Simplified Chinese quick start follows 0.9,** with `connect` and a table of what each agent tool is for. Thanks to @jsksjosk199-lang! (#279, #299)
+- **`docs/TESTED-WITH.md`: which agents people have really run Stashpad with.** The first row is Codex CLI. Thanks to @jsksjosk199-lang! (#50, #300)
+- **The tests also run on Node 26.** Two of them read their own output wrongly there; the server itself was fine. Thanks to @Sinan2114 for finding it! (#298)
 
 ## 0.9.0
 
