@@ -13,6 +13,15 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const fresh = () => join(mkdtempSync(join(tmpdir(), "stashpad-doc-")), "s");
 const byName = (report, name) => report.checks.find((c) => c.name === name);
 
+test("doctor reports a file in place of the store folder", (t) => {
+  const path = fresh();
+  t.after(() => rmSync(dirname(path), { recursive: true, force: true }));
+  writeFileSync(path, "not a store");
+  const report = runDoctor(path);
+  assert.equal(report.healthy, false);
+  assert.match(byName(report, "store").detail, /not a folder/);
+});
+
 test("a healthy store and a missing store both pass", () => {
   const dir = fresh();
   assert.equal(runDoctor(dir).healthy, true);
