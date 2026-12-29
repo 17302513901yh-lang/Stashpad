@@ -2,6 +2,8 @@
   "name": "stashpad",
   "version": "0.9.0",
   "description": "Local, readable memory for AI agents: Markdown files with sources, dates and a review queue, checked against the code with stashpad verify.",
+  "homepage": "https://laaielichter.github.io/Stashpad/",
+  "repository": "https://github.com/laaielichter/Stashpad",
   "license": "MIT",
-  "keywords": ["memory", "mcp", "local-first"]
+  "keywords": ["memory", "agent-memory", "context", "mcp", "local-first", "markdown", "handoff"]
 }

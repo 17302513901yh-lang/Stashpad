@@ -4,7 +4,7 @@ Thanks for helping. Small fixes and big ideas are both welcome. Starring the rep
 
 ## Ways to help
 
-- Report a bug or ask a question (use the issue forms, or Discussions for questions).
+- Report a bug or ask a question (use the issue forms).
 - Pick an issue labeled `good first issue`.
 - Try Stashpad with your agent (Codex, Cursor, Gemini CLI, Cline, ...) and tell us what broke or what was missing.
 - Improve the docs or add an example.

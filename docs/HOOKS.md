@@ -100,7 +100,7 @@ Only clear matches are returned: a weak match would add noise to every prompt. P
 stashpad recall "should we add a migration for the postgres database" --explain
 ```
 
-`--explain` adds, per candidate, the words that counted with their weight, the sum, what use did to its rank (see the README, "How search ranks"), and why it was or was not recalled. With `--json` the same is in `explain`.
+`--explain` adds, per candidate, the words that counted with their weight, the sum, what use did to its rank (see [How search ranks](SEARCH.md)), and why it was or was not recalled. With `--json` the same is in `explain`.
 
 ## Recall by path, before an edit
 

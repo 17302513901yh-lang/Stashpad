@@ -8,6 +8,7 @@
 - **`stashpad sessions` and the tool `stashpad_sessions`: what was said in earlier sessions,** in Claude Code, Codex, Gemini CLI, Qwen Code, Copilot CLI and pi, for this project only. Read only, nothing is copied, known secrets are masked, and `--off` switches it off. This is the eleventh agent tool. (#196)
 - **Optional search by meaning** (`stashpad meaning --on`) with an embedding model on your own computer: Ollama, LM Studio or llama.cpp. Off by default, and it refuses an address anywhere else. What was measured is in `docs/decisions/vectors.md`. (#196)
 - **Import from the MCP reference memory server:** its graph file becomes one fact per entity, waiting for your review. Thanks to @goooseby! (#22, #195)
+- **A shorter README and a new website,** with a part for agents, readable type and an `llms.txt`. How search ranks moved to `docs/SEARCH.md`. (#196)
 
 ## 0.8.0
 

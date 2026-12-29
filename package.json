@@ -1,7 +1,7 @@
 {
   "name": "stashpad",
   "version": "0.9.0",
-  "description": "Local memory for any AI agent: plain Markdown files with sources, dates, a review queue, search and optional encryption. CLI and MCP server, no dependencies.",
+  "description": "One local memory for every AI agent: plain Markdown with sources, a review queue and checks against your code. MCP server and CLI for Claude Code, Codex, Cursor, Gemini CLI and more. No dependencies.",
   "license": "MIT",
   "author": "laaielichter",
   "type": "module",
@@ -45,19 +45,25 @@
     "!docs/site"
   ],
   "keywords": [
-    "ai-agents",
     "agent-memory",
+    "ai-memory",
     "memory",
+    "ai-agents",
+    "coding-agent",
+    "context-engineering",
     "mcp",
     "mcp-server",
     "model-context-protocol",
-    "local-first",
-    "markdown",
     "claude-code",
+    "claude-code-plugin",
     "codex",
     "cursor",
+    "gemini-cli",
+    "opencode",
+    "github-copilot",
     "agents-md",
-    "encryption",
+    "local-first",
+    "markdown",
     "cli"
   ],
   "repository": {
