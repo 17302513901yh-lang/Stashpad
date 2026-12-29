@@ -66,7 +66,7 @@ import { MAX_ERROR_CHARS, findSolved } from "./solved.mjs";
 import { hooksPaused, setHooksPaused } from "./hookswitch.mjs";
 import { statusLine } from "./statusline.mjs";
 import { clearShown, logShown, logShownBoth, shownReport } from "./shown.mjs";
-import { DEPTH_MESSAGE, cmdVerify, cmdBenchmark, cmdConnect, cmdExportMore, cmdImportRestore, cmdLinks, cmdMcpHttp, cmdPassport, cmdStats, cmdSyncCheck, depthFrom, isMoreExportFormat, neighbourLines, neighbourRows } from "./cli-more.mjs";
+import { DEPTH_MESSAGE, cmdVerify, cmdBenchmark, cmdConnect, cmdExportMore, cmdImportRestore, cmdLinks, cmdMcpHttp, cmdPassport, cmdSessions, cmdStats, cmdSyncCheck, depthFrom, isMoreExportFormat, neighbourLines, neighbourRows } from "./cli-more.mjs";
 import { checkOne, shortCheck } from "./verify.mjs";
 import { addAnchors, checkAnchors, checkRequested, hashPaths, pathFromUser, projectRoot, readAnchorsFile, reanchor, refuseGlobalAnchors, removeAnchors, requestAnchors, requestedFor, setAnchors } from "./anchors.mjs";
 export const USAGE = `Usage:
@@ -110,7 +110,7 @@ export const USAGE = `Usage:
   stashpad passport open <file> [--mine] [--yes] [--json]   bring a passport, or the notes an assistant handed back, into this store; they wait for your review
   stashpad export [--format jsonl|markdown] [--all] [--out <file>]   export memories (current only; --all adds ended ones)
   stashpad eval [--json]       run the fixed checks and baselines in a temporary store
-  stashpad mcp                 serve the ten agent tools over stdio (for MCP clients)
+  stashpad mcp                 serve the eleven agent tools over stdio (for MCP clients)
   stashpad ui [--port N] [--open]   review and look through the memories in a page on this computer (Ctrl+C stops it)
   stashpad connect [<app...>] [--yes] [--undo] [--dir <store> | --global] [--json]
                                        put Stashpad in the settings of the agent apps on this computer (without --yes it only shows the plan)
@@ -145,6 +145,8 @@ export const USAGE = `Usage:
   stashpad links [<id>] [--depth N] [--json]   every link, or one memory's links and the memories around it
   stashpad sync-check [--fix] [--author on|off] [--json]   is the store ready to share through git: merge driver, conflict markers, diverged ids
   stashpad stats [--json]              a digest of the store: counts by kind, source and age, review queue, unconfirmed, never shown, most recalled, size
+  stashpad sessions <words...> [--agent <app>] [--since YYYY-MM-DD] [--limit N] [--max-chars N] [--json]   what was said in earlier agent sessions in this project
+  stashpad sessions --read <ref> [--max-chars N] [--json]   read around one result; --off and --on switch this lookup for this computer
   stashpad timeline [--around <id|YYYY-MM-DD>] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--days N] [--limit N] [--cursor <c>] [--json]   what happened, newest first: changes, handoffs, replaced memories
   stashpad verify [<id>...] [--changed] [--since <revision>] [--only broken,contradicted,drifted,confirmed,unchecked] [--propose] [--strict] [--limit N] [--cursor <c>] [--json]
                                        hold memories against the code and each other: per memory a verdict, the evidence and a trust score (docs/VERIFY.md)
@@ -234,6 +236,10 @@ const OPTIONS = {
   clear: { type: "boolean" },
   yes: { type: "boolean" },
   undo: { type: "boolean" },
+  agent: { type: "string" },
+  read: { type: "string" },
+  off: { type: "boolean" },
+  on: { type: "boolean" },
   around: { type: "string" },
   days: { type: "string" },
   cursor: { type: "string" },
@@ -352,7 +358,7 @@ export const COMMANDS = [
   "snapshots", "restore", "migrate", "contract", "mcp", "review", "accept",
   "reject", "export", "ui", "audit", "history", "list",
   "link", "unlink", "links", "sync-check", "stats",
-  "timeline", "verify",
+  "sessions", "timeline", "verify",
 ];
 
 // One entry of help per command: the exact lines for it in USAGE above.
@@ -446,7 +452,7 @@ export const COMMAND_HELP = {
   migrate: ["  stashpad migrate [--dry-run]         bring the store to the current format (snapshot first)"],
   contract: ["  stashpad contract [--json]           show the agent tool contract and its hash"],
   mcp: [
-    "  stashpad mcp                 serve the ten agent tools over stdio (for MCP clients)",
+    "  stashpad mcp                 serve the eleven agent tools over stdio (for MCP clients)",
     "  stashpad mcp --http [--port N]       the same agent tools over HTTP, on this computer only, with a bearer token (docs/HTTP.md)",
   ],
   review: ["  stashpad review [--json | --interactive (-i)]"],
@@ -469,6 +475,10 @@ export const COMMAND_HELP = {
   verify: [
     "  stashpad verify [<id>...] [--changed] [--since <revision>] [--only broken,contradicted,drifted,confirmed,unchecked] [--propose] [--strict] [--limit N] [--cursor <c>] [--json]",
     "                                       hold memories against the code and each other: per memory a verdict, the evidence and a trust score (docs/VERIFY.md)",
+  ],
+  sessions: [
+    "  stashpad sessions <words...> [--agent <app>] [--since YYYY-MM-DD] [--limit N] [--max-chars N] [--json]   what was said in earlier agent sessions in this project",
+    "  stashpad sessions --read <ref> [--max-chars N] [--json]   read around one result; --off and --on switch this lookup for this computer",
   ],
   timeline: ["  stashpad timeline [--around <id|YYYY-MM-DD>] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--days N] [--limit N] [--cursor <c>] [--json]   what happened, newest first: changes, handoffs, replaced memories"],
 };
@@ -1808,6 +1818,8 @@ export async function run(argv, givenIo = defaultIo()) {
         return cmdSyncCheck(io, dir, values, usageError);
       case "stats":
         return cmdStats(io, dir, values);
+      case "sessions":
+        return cmdSessions(io, dir, positionals.slice(1), values, usageError);
       case "timeline":
         return cmdTimeline(io, dir, values);
       case "verify":

@@ -3,7 +3,7 @@
 Stashpad does not depend on one model or one company. There are three ways in; use whichever your agent supports. They all read and write the same plain files.
 
 1. **Plain commands.** Any agent that can run a shell command can use `stashpad search`, `stashpad save`, `stashpad brief`, `stashpad handover` and `stashpad verify` (is each memory still true for the code as it is now). See `AGENT-GUIDE.md`.
-2. **MCP (open standard).** Any MCP client can start `stashpad mcp` over stdio and gets ten tools. `stashpad connect` adds it to the agent apps on this computer; `stashpad setup` only prints the settings, for an app it does not know or when you would rather paste them.
+2. **MCP (open standard).** Any MCP client can start `stashpad mcp` over stdio and gets eleven tools. `stashpad connect` adds it to the agent apps on this computer; `stashpad setup` only prints the settings, for an app it does not know or when you would rather paste them.
 3. **A file the agent already reads.** `stashpad sync-agents AGENTS.md` puts a short brief between markers in `AGENTS.md`, which many agents read at the start. Run it again to refresh. Text outside the markers is not touched. That file then holds copies of your memories, so do not commit it if they are private.
 
 An AI that has none of the three, such as a chat in a browser, can read a **memory passport**: one Markdown file with the
@@ -29,6 +29,22 @@ Node or Stashpad it starts is gone) or removed. A copy of the file as it was goe
 file with comments, a YAML file or an entry with that name that starts something else is left alone, and you get the
 block to paste. For Claude Code its own `claude mcp add` does the work. Tried with the real Codex, OpenCode, Gemini CLI,
 Copilot CLI and Qwen Code; the other formats come from each app's documentation or from other tools that write them.
+
+## What was said in another app
+
+`stashpad_sessions` (or `stashpad sessions "<words>"`) looks in the session files that the agent apps themselves keep on
+this computer: Claude Code, Codex, Gemini CLI, Qwen Code, Copilot CLI and pi. So an agent in one app can find what was
+tried in another, also when nobody saved it. It gives the messages that hold the words, with what the person had asked;
+`ref` (or `--read <ref>`) reads around one.
+
+- Only sessions that ran in this project. The global store has none.
+- Only what the person and the agent said: no tool output, no thinking. Text marked `<private>` is left out and secrets
+  that Stashpad recognises are masked.
+- Files are read when you ask. Nothing is copied, saved or sent. `stashpad sessions --off` switches it off for this computer.
+- It is a lookup, not a memory: nobody checked what was said. What is worth keeping goes through `stashpad_save` and your review.
+
+None of these apps promises its file format, so an update of an app can make its sessions unreadable here until Stashpad
+follows. The readers are tested on files made after each app's documentation or source, not on every version.
 
 ## Which MCP versions
 

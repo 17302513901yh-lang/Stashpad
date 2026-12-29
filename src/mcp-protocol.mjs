@@ -28,7 +28,7 @@ const LEGACY_NOT_FOUND = -32002;
 export const INSTRUCTIONS = [
   "Stashpad is the memory this project and its user keep between sessions.",
   "Before you start on a task: stashpad_context with the task and the files you expect to touch.",
-  "Before you claim something about earlier work, or decide something that may have been decided: stashpad_search. If nothing is found, say so.",
+  "Before you claim something about earlier work, or decide something that may have been decided: stashpad_search, then stashpad_sessions (what was said in earlier sessions, in any agent app). If nothing is found, say so.",
   "When an error stops you: stashpad_search with solved: true and the error as query, before you try things.",
   "When you learn something the next session needs (a decision and why, a fix and what did not work, a preference): stashpad_save, one fact at a time, with where it comes from. It waits for a person, so call it proposed, not saved.",
   "When you stop with work unfinished: stashpad_handoff, action leave.",

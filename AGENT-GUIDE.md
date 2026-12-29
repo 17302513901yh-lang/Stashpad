@@ -21,6 +21,7 @@ and a person decides what is kept. Read this once, then use the table below.
 | leave a note for the next session | `stashpad_handoff` action `leave` | read once; a person's notes go first |
 | say a memory helped, is stale or is wrong | `stashpad_feedback` | wrong also asks for it to end |
 | know whether a memory still holds | `check` on every `stashpad_search` result and `stashpad_get`; `stashpad_get {id, verify: true}`; `stashpad_recent {verify: true}` | a verdict (`confirmed`, `drifted`, `broken`, `contradicted`, `unchecked`), a trust score 0-100 and the evidence, from the code as it is now |
+| find what was said in an earlier session, also in another agent app | `stashpad_sessions` with `query`, then `ref` | messages of this project's sessions; nobody checked them, so check before you rely on one and propose what is worth keeping |
 | see what happened and when | `stashpad_timeline` | changes, handoffs and replaced memories, newest first; `around` a memory id or a date |
 
 A person can also keep a **global store**: what is true in every project, such as their language or commit style. The read
@@ -29,7 +30,7 @@ because it is not about this project's code. You only read it: a save goes to th
 tell the person.
 
 If your client does not run MCP, use the CLI. The commands are:
-`context`, `search`, `seen`, `get`, `save`, `decide`, `solved`, `forget`, `history`, `review`, `accept`, `reject`, `audit`, `verify`.
+`context`, `search`, `sessions`, `seen`, `get`, `save`, `decide`, `solved`, `forget`, `history`, `review`, `accept`, `reject`, `audit`, `verify`.
 `eval` checks the tool itself. `import` is for a person: it queues an export for review.
 Add `--json` for machine-readable output. Commands that change the store print exactly one JSON object on stdout (warnings stay on stderr); the keys are:
 

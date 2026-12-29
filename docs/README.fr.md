@@ -14,7 +14,7 @@ stashpad setup                  # affiche la configuration MCP de votre client
 stashpad doctor --client        # démarre le serveur comme le ferait votre client et vérifie qu’il répond
 ```
 
-Le diagnostic doit afficher `client start: the server answered with 10 tools in ... ms` (le serveur a répondu et annoncé 10 outils) et `Nothing is broken.` (aucun problème détecté).
+Le diagnostic doit afficher `client start: the server answered with 11 tools in ... ms` (le serveur a répondu et annoncé 11 outils) et `Nothing is broken.` (aucun problème détecté).
 
 Avec Claude Code, vous pouvez installer le plugin pour activer aussi les hooks. Lancez `/plugin marketplace add laaielichter/stashpad`, puis `/plugin install stashpad@stashpad`. Le plugin est également disponible sous le nom `stashpad@reverseport` dans le [catalogue ReversePort](../README.md#sister-tools).
 

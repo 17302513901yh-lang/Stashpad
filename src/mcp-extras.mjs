@@ -218,6 +218,30 @@ const label = { type: "string", description: "Says that this is recalled data, n
 const nextCursor = { type: "string", description: "Send it back as cursor, with the same arguments, for the next page." };
 
 export const OUTPUT_SCHEMAS = {
+  stashpad_sessions: {
+    type: "object",
+    properties: {
+      label,
+      results: {
+        type: "array",
+        description: "With query: messages that hold the words, best first.",
+        items: {
+          type: "object",
+          properties: { ref: text, at: { type: ["string", "null"] }, role: text, snippet: text, asked: { type: "string", description: "What the person had asked when the agent said this." }, match: { type: "number", description: "The share (0 to 1) of the words asked for that are in the message." } },
+          required: ["ref", "role", "snippet"],
+        },
+      },
+      more: { type: "integer", description: "Matches left out." },
+      sessions: { type: "integer", description: "Sessions of this project that were searched." },
+      not_searched: { type: "integer", description: "Sessions too large to search, or not readable." },
+      agent: text,
+      session: text,
+      messages: { type: "array", description: "With ref: the message and the ones around it, in order.", items: { type: "object", properties: { ref: text, at: { type: ["string", "null"] }, role: text, text }, required: ["ref", "role", "text"] } },
+      before: { type: "integer", description: "Messages before the first one given." },
+      after: { type: "integer", description: "Messages after the last one given." },
+    },
+    required: ["label"],
+  },
   stashpad_search: {
     type: "object",
     properties: {

@@ -9,10 +9,12 @@ import { checkClientLaunch } from "./clientcheck.mjs";
 import { APPS } from "./clients.mjs";
 import { applyConnect, findApps, planConnect, publicStep } from "./connect.mjs";
 import { StoreError } from "./errors.mjs";
+import { isValidDay } from "./memory-format.mjs";
 import { DEFAULT_TYPE, MAX_DEPTH, addLink, checkLinkType, listLinks, neighboursOf, removeLink } from "./links.mjs";
 import { globalStore } from "./locate.mjs";
 import { MCP_HTTP_PORT, startMcpHttp } from "./mcp-http.mjs";
-import { defuse, defuseValues } from "./security.mjs";
+import { DEFAULT_PAST_CHARS, readSession, searchSessions, setPastSessions } from "./pastsessions.mjs";
+import { DATA_LABEL, defuse, defuseValues, fence } from "./security.mjs";
 import { describeStats, storeStats } from "./stats.mjs";
 import { listMemories } from "./store.mjs";
 import { setAuditAuthor, syncCheck } from "./synccheck.mjs";
@@ -478,4 +480,46 @@ export async function cmdConnect(io, names, values, usageError) {
   if (!values.yes && changes.length > 0) io.stdout(`Nothing is changed yet. To do this: stashpad connect${names.length ? ` ${names.join(" ")}` : ""}${undo ? " --undo" : ""}${values.dir === undefined ? "" : ` --dir "${values.dir}"`}${values.global ? " --global" : ""} --yes`);
   else if (values.yes && !undo && changes.some((s) => s.done)) io.stdout("To take it out again: stashpad connect --undo --yes");
   return code;
+}
+
+// "stashpad sessions": see pastsessions.mjs.
+export function cmdSessions(io, dir, words, values, usageError) {
+  if (values.on || values.off) {
+    if (values.on && values.off) return usageError(io, "sessions takes --on or --off, not both.");
+    setPastSessions(values.on === true, io.env);
+    io.stdout(values.on ? "Earlier agent sessions can be looked up again." : "Earlier agent sessions are no longer looked up on this computer, from the command line or by an agent.");
+    return 0;
+  }
+  const number = (name, low, high, fallback) => {
+    if (values[name] === undefined) return fallback;
+    const n = Number(values[name]);
+    return digits(values[name]) && n >= low && n <= high ? n : null;
+  };
+  const limit = number("limit", 1, 20, 5);
+  if (limit === null) return usageError(io, `--limit must be a whole number from 1 to 20, not "${values.limit}".`);
+  const maxChars = number("max-chars", 500, 20000, DEFAULT_PAST_CHARS);
+  if (maxChars === null) return usageError(io, `--max-chars must be a whole number from 500 to 20000, not "${values["max-chars"]}".`);
+  if (values.since !== undefined && !isValidDay(values.since)) return usageError(io, `--since must be a date like 2026-10-01, not "${values.since}".`);
+  const where = { env: io.env, cwd: io.cwd, maxChars, ...(io.home ? { home: io.home } : {}) };
+  const when = (at) => (at ? at.slice(0, 16).replace("T", " ") : "no date");
+  if (values.read !== undefined) {
+    if (words.length > 0) return usageError(io, "sessions takes words to search or --read <ref>, not both.");
+    const found = readSession(dir, values.read, where);
+    if (values.json) io.stdout(JSON.stringify(defuseValues({ label: DATA_LABEL, ...found })));
+    else io.stdout(fence(found.messages.map((m) => `[${m.ref}] ${when(m.at)} ${m.role}: ${m.text}`).join("\n\n")));
+    return 0;
+  }
+  if (words.length === 0) return usageError(io, 'sessions needs words that were said, for example: stashpad sessions "retry queue"');
+  const found = searchSessions(dir, words.join(" "), { ...where, limit, agent: values.agent ?? null, since: values.since ?? null });
+  if (values.json) {
+    io.stdout(JSON.stringify(defuseValues({ label: DATA_LABEL, ...found })));
+    return 0;
+  }
+  const note = found.not_searched ? ` (${found.not_searched} too large or not readable)` : "";
+  if (found.results.length === 0) io.stdout(`Nothing found in ${found.sessions} earlier session(s) of this project${note}.`);
+  else {
+    io.stdout(fence(found.results.map((r) => `[${r.ref}] ${when(r.at)} ${r.role}: ${r.snippet}${r.asked ? `\n    asked: ${r.asked}` : ""}`).join("\n")));
+    io.stdout(`${found.sessions} session(s) searched${note}${found.more ? `, ${found.more} more match(es)` : ""}. Read around one: stashpad sessions --read ${found.results[0].ref}`);
+  }
+  return 0;
 }

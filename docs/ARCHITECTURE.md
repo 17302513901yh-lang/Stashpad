@@ -5,7 +5,7 @@ Stashpad is a Node 20 package with no dependencies. One entry point (`bin/stashp
 ```mermaid
 graph LR
   bin["bin/stashpad.mjs"] --> cli["cli.mjs"]
-  cli --> mcp["mcp.mjs (10 tools, stdio)"]
+  cli --> mcp["mcp.mjs (11 tools, stdio)"]
   cli --> ui["ui.mjs (local review page)"]
   cli --> brief["brief.mjs"]
   cli --> doctor["doctor.mjs"]
@@ -88,6 +88,7 @@ graph LR
 | `decisions.mjs`, `anchors.mjs` | Decisions as memories with a fixed layout; file anchors: what a memory's files looked like when saved. |
 | `git.mjs` | The little Stashpad asks git: the branch, which files are not committed, which files differ since a revision, and the earlier version of a file by its blob id (for `verify`). |
 | `sessions.mjs`, `shown.mjs` | Per-session hook state; what Stashpad already put in front of an agent. |
+| `pastsessions.mjs` | `stashpad sessions` and `stashpad_sessions`: finds this project's session files of six agent apps, reads what was said, and searches it with the same word search. Reads only. |
 | `clients.mjs`, `connect.mjs` | `stashpad connect`: the table of agent apps (settings file, shape of an entry, which store fits), and the plan, write, repair and undo of that one entry. |
 | `setup.mjs`, `statusline.mjs` | The settings that connect an agent client; the one-line status bar for an agent app. |
 | `cli-more.mjs` | The commands added after 0.4 (`sync-check`, `link`, `links`, `stats`, the benchmark runner, backup and exports); `cli.mjs` dispatches to it. |
