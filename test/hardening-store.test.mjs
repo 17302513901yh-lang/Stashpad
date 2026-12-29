@@ -3,7 +3,8 @@
 // source_ref quotes, a byte order mark, and new files that were not written in one step.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import fs, { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -136,41 +137,58 @@ function bigStore(memories) {
   return dir;
 }
 
-const timed = (fn) => {
-  const started = process.hrtime.bigint();
-  fn();
-  return Number(process.hrtime.bigint() - started) / 1e6;
-};
+// How often the store touches one memory file while fn runs. Counted, not timed: a busy computer makes
+// a time jump about, and a cached read is quick but still a visit to every file.
+function visits(dir, id, fn) {
+  const path = join(dir, `${id}.md`);
+  const originals = {};
+  let count = 0;
+  for (const name of ["readFileSync", "openSync", "statSync", "lstatSync", "existsSync"]) {
+    originals[name] = fs[name];
+    fs[name] = (target, ...rest) => {
+      if (String(target) === path) count += 1;
+      return originals[name](target, ...rest);
+    };
+  }
+  syncBuiltinESMExports();
+  try {
+    fn();
+  } finally {
+    Object.assign(fs, originals);
+    syncBuiltinESMExports();
+  }
+  return count;
+}
 
 test("review reads the store once, not once per waiting write", () => {
-  const dir = bigStore(400);
+  const dir = bigStore(60);
   for (let i = 0; i < 60; i += 1) {
     saveMemory(dir, { id: `w${i}`, kind: "fact", text: `Waiting ${i} special${i * 104729} about topic${i % 50} and subject${i % 31}.`, sourceType: "agent", sourceRef: "t" });
   }
-  listMemories(dir); // warm the file cache
-  const once = Math.max(timed(() => listMemories(dir)), 1);
-  const review = timed(() => assert.equal(listPending(dir).rows.length, 60));
+  const once = visits(dir, "m7", () => listMemories(dir));
+  assert.ok(once > 0, "a read of the store is counted");
+  const review = visits(dir, "m7", () => assert.equal(listPending(dir).rows.length, 60));
   // Before the fix this was about 60 full reads of the store; now it is one read plus the queue.
-  assert.ok(review < once * 15, `review took ${review.toFixed(0)} ms, one read of the store ${once.toFixed(0)} ms`);
+  assert.ok(review <= once * 4, `review visited a memory ${review} times, one read of the store ${once} times`);
   assert.ok(listPending(dir).rows.some((row) => row.conflicts.length > 0), "conflicts are still found");
 });
 
 test("an import reads the store once and reports what was queued and skipped", () => {
-  const dir = bigStore(400);
+  const dir = bigStore(60);
   const lines = [];
   for (let i = 0; i < 80; i += 1) lines.push(JSON.stringify({ id: `imp${i}`, kind: "fact", text: `Imported ${i} special${i * 104729} about gadget${i} and widget${i * 3}.` }));
   lines.push(JSON.stringify({ id: "imp-copy", kind: "fact", text: "Imported 5 special523645 about gadget5 and widget15." }));
   lines.push("{ not json");
-  listMemories(dir);
-  const once = Math.max(timed(() => listMemories(dir)), 1);
+  const once = visits(dir, "m7", () => listMemories(dir));
+  assert.ok(once > 0, "a read of the store is counted");
   let result;
-  const took = timed(() => (result = importMemories(dir, lines.join("\n"), { format: "jsonl", sourceRef: "import test" })));
+  const during = visits(dir, "m7", () => (result = importMemories(dir, lines.join("\n"), { format: "jsonl", sourceRef: "import test" })));
   assert.equal(result.queued.length, 80);
   assert.equal(result.total, 82);
   assert.equal(result.queue_full, 0);
   assert.deepEqual(result.skipped.map((s) => s.id).sort(), ["imp-copy", "line 82"], "a copy of an item earlier in the same file is still caught");
   // Before the fix every item read the whole store twice.
-  assert.ok(took < once * 40, `import took ${took.toFixed(0)} ms, one read of the store ${once.toFixed(0)} ms`);
+  assert.ok(during <= once * 4, `import visited a memory ${during} times, one read of the store ${once} times`);
 });
 
 test("an import that hits the review limit says how many items were left out and why", async () => {
