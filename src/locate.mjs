@@ -8,7 +8,7 @@
 //   5. the current folder                       (no project found)
 // The global store (--global) holds what is true in every project: STASHPAD_GLOBAL_DIR, or
 // ~/.stashpad/global.
-import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve, isAbsolute } from "node:path";
 
@@ -82,6 +82,20 @@ export function configDir(env = process.env) {
 
 export function globalStore(env = process.env) {
   return env.STASHPAD_GLOBAL_DIR ? resolve(env.STASHPAD_GLOBAL_DIR) : join(homedir(), ".stashpad", "global");
+}
+
+// The global store to read next to a project store, or null when there is none to add: it was not made
+// yet, or it is the store itself (the same folder, also through a link).
+export function otherStore(dir, candidate) {
+  if (!candidate || !existsSync(candidate)) return null;
+  const real = (path) => {
+    try {
+      return realpathSync(path);
+    } catch {
+      return resolve(path);
+    }
+  };
+  return real(candidate) === real(dir) ? null : candidate;
 }
 
 export function locateStore({ cwd = process.cwd(), env = process.env, explicit = undefined, global = false } = {}) {

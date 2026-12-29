@@ -18,6 +18,13 @@ speaks both finds out with `server/discover`. Tested with the official TypeScrip
 Every client also gets a few lines of `instructions`: when an agent should look something up, propose a memory or leave a
 handoff. An agent without the skill or the hooks then still knows what the memory is for.
 
+## Your own rules, in every client
+
+`stashpad save --global` keeps what is true in every project ("answer in Dutch", "commit messages in English"). Every MCP
+client gets those next to the project's memories, from the same server: in `stashpad_context`, `stashpad_search`,
+`stashpad_get`, `stashpad_recent`, `stashpad_about`, the brief and the `recall` prompt, marked `global`. Agents only read
+them. A server started with `stashpad mcp --global` serves the global store alone.
+
 ## More than tools over MCP
 
 For clients that have no hooks, the same server also offers the brief and recall the MCP way:

@@ -111,7 +111,7 @@ async function handle(req, res, ctx) {
     const error = MODERN_VERSIONS.includes(asked) ? { code: -32602, message: "params._meta with the protocol version and the client capabilities is missing." } : unsupported(asked);
     return send(res, 400, { jsonrpc: "2.0", id: message?.id ?? null, error });
   }
-  const context = { dir: ctx.dir, ...(PROTOCOL_VERSIONS.includes(asked) ? { protocolVersion: asked } : {}) };
+  const context = { dir: ctx.dir, globalDir: ctx.globalDir, ...(PROTOCOL_VERSIONS.includes(asked) ? { protocolVersion: asked } : {}) };
   if (Array.isArray(message)) {
     if (message.length === 0 || message.length > MAX_BATCH) return send(res, 400, rpcError(-32600, `a batch holds 1 to ${MAX_BATCH} messages`));
     if (message.some(isModern)) return send(res, 400, rpcError(-32600, "send one request at a time; MCP 2026-07-28 has no batches"));
@@ -128,7 +128,7 @@ async function handle(req, res, ctx) {
 function sendModern(req, res, message, ctx) {
   const problem = headerProblem(req.headers, message) ?? modernProblem(message);
   if (problem) return send(res, 400, { jsonrpc: "2.0", id: message.id ?? null, error: problem });
-  const reply = handleMessage(message, { dir: ctx.dir });
+  const reply = handleMessage(message, { dir: ctx.dir, globalDir: ctx.globalDir });
   if (reply === null) return send(res, 202, null);
   return send(res, reply.error?.code === -32601 ? 404 : 200, reply);
 }
@@ -144,9 +144,9 @@ export function mcpToken(env = process.env) {
 }
 
 // Starts the server on 127.0.0.1. Port 0 picks any free port (used by the tests).
-export function startMcpHttp({ dir, port = MCP_HTTP_PORT, env = process.env }) {
+export function startMcpHttp({ dir, port = MCP_HTTP_PORT, env = process.env, globalDir = null }) {
   const { token, from } = mcpToken(env);
-  const ctx = { dir, token, port: () => server.address().port };
+  const ctx = { dir, globalDir, token, port: () => server.address().port };
   const server = createServer((req, res) => {
     handle(req, res, ctx).catch(() => {
       if (!res.headersSent) send(res, 500, rpcError(-32603, "unexpected problem; check the terminal"));

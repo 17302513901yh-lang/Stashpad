@@ -59,7 +59,7 @@ export function findSolved(dir, text, { limit = 3, ...options } = {}) {
   const found = rankedSearch(dir, asked, { ...options, limit: 50, explain: true, fuzzy: false, where: (entry) => parseFix(entry.body) !== null });
   const results = [];
   for (const row of found.results) {
-    const solution = parseFix(parseMemory(readMemory(dir, row.id).text).body);
+    const solution = parseFix(parseMemory(readMemory(row.store === "global" ? options.globalDir : dir, row.id).text).body);
     if (solution === null) continue;
     const { share, words, all } = overlap(solution.problem, new Set(row.terms.map((t) => t.term)));
     if (share < MIN_OVERLAP || (words < 2 && all > 2)) continue;

@@ -22,7 +22,7 @@ import { recallBoth } from "./recall.mjs";
 import { rankedSearch } from "./rank.mjs";
 import { timeline, timelineOptionError } from "./timeline.mjs";
 import { decodeCursor, encodeCursor } from "./paging.mjs";
-import { globalStore, locateStore } from "./locate.mjs";
+import { globalStore, locateStore, otherStore } from "./locate.mjs";
 import { addSynonyms, logMiss, missReport } from "./misses.mjs";
 import { MAX_GROUP_SIZE } from "./synonyms.mjs";
 import { runDoctor } from "./doctor.mjs";
@@ -65,7 +65,7 @@ import { fixBody, fixId } from "./fixes.mjs";
 import { MAX_ERROR_CHARS, findSolved } from "./solved.mjs";
 import { hooksPaused, setHooksPaused } from "./hookswitch.mjs";
 import { statusLine } from "./statusline.mjs";
-import { clearShown, logShown, shownReport } from "./shown.mjs";
+import { clearShown, logShown, logShownBoth, shownReport } from "./shown.mjs";
 import { DEPTH_MESSAGE, cmdVerify, cmdBenchmark, cmdExportMore, cmdImportRestore, cmdLinks, cmdMcpHttp, cmdPassport, cmdStats, cmdSyncCheck, depthFrom, isMoreExportFormat, neighbourLines, neighbourRows } from "./cli-more.mjs";
 import { checkOne, shortCheck } from "./verify.mjs";
 import { addAnchors, checkAnchors, checkRequested, hashPaths, pathFromUser, projectRoot, readAnchorsFile, reanchor, refuseGlobalAnchors, removeAnchors, requestAnchors, requestedFor, setAnchors } from "./anchors.mjs";
@@ -79,7 +79,7 @@ export const USAGE = `Usage:
   stashpad get <id> [--json]
   stashpad history <id> [--json]
   stashpad list [--all] [filters] [--json]
-  stashpad search <words...> [--limit N] [--max-chars N] [--all] [filters] [--explain] [--json]
+  stashpad search <words...> [--limit N] [--max-chars N] [--with-global] [--all] [filters] [--explain] [--json]
       filters: --kind decision,preference  --source-type user,agent  --as-of YYYY-MM-DD (what was valid that day)
                --since YYYY-MM-DD  --until YYYY-MM-DD (on valid_from)
   stashpad context "<task>" [--files a,b] [--max-chars N] [--json]   what to know before a task: rules, the files' memories, decisions, solved problems, within a budget
@@ -203,6 +203,7 @@ const OPTIONS = {
   client: { type: "boolean" },
   global: { type: "boolean", short: "g" },
   "max-chars": { type: "string" },
+  "with-global": { type: "boolean" },
   expires: { type: "string" },
   "expires-days": { type: "string" },
   auto: { type: "boolean" },
@@ -358,7 +359,7 @@ export const COMMANDS = [
 // below appears verbatim in USAGE, so the two cannot drift apart.
 export const COMMAND_HELP = {
   search: [
-    "  stashpad search <words...> [--limit N] [--max-chars N] [--all] [filters] [--explain] [--json]",
+    "  stashpad search <words...> [--limit N] [--max-chars N] [--with-global] [--all] [filters] [--explain] [--json]",
     "      filters: --kind decision,preference  --source-type user,agent  --as-of YYYY-MM-DD (what was valid that day)",
     "               --since YYYY-MM-DD  --until YYYY-MM-DD (on valid_from)",
   ],
@@ -613,9 +614,10 @@ function cmdContext(io, dir, words, values) {
     maxChars = Number(values["max-chars"]);
     if (!isDigitsOnly(values["max-chars"]) || maxChars < MIN_CONTEXT_CHARS || maxChars > MAX_CONTEXT_CHARS) return usageError(io, `--max-chars must be a whole number from ${MIN_CONTEXT_CHARS} to ${MAX_CONTEXT_CHARS}`);
   }
-  const result = taskContext(dir, task, { files: csv(values.files) ?? null, maxChars, cwd: io.cwd });
-  const ids = Object.values(result.sections).flat().map((row) => row.id);
-  if (ids.length > 0) logShown(dir, { event: "cli context", ids, chars: result.chars });
+  const globalDir = values.global ? null : otherStore(dir, globalStore(io.env));
+  const result = taskContext(dir, task, { files: csv(values.files) ?? null, maxChars, cwd: io.cwd, globalDir });
+  const rows = Object.values(result.sections).flat();
+  if (rows.length > 0) logShownBoth(dir, globalDir, { event: "cli context", rows, chars: result.chars });
   if (values.json) io.stdout(JSON.stringify(defuseValues(result)));
   else io.stdout(fence(result.text));
   return 0;
@@ -644,8 +646,9 @@ async function cmdSeen(io, dir, words, values) {
   if (text.trim() === "") return usageError(io, 'seen needs the error, for example: stashpad seen "EBUSY: resource busy or locked", or: npm test 2>&1 | stashpad seen -');
   const limit = values.limit === undefined ? 3 : Number(values.limit);
   if ((values.limit !== undefined && !isDigitsOnly(values.limit)) || !Number.isInteger(limit) || limit < 1 || limit > 20) return usageError(io, `--limit must be a whole number from 1 to 20, not "${values.limit}".`);
-  const { total, results } = findSolved(dir, text, { limit, cwd: io.cwd });
-  if (results.length > 0) logShown(dir, { event: "cli seen", ids: results.map((r) => r.id), chars: JSON.stringify(results).length });
+  const globalDir = values.global ? null : otherStore(dir, globalStore(io.env));
+  const { total, results } = findSolved(dir, text, { limit, cwd: io.cwd, globalDir });
+  if (results.length > 0) logShownBoth(dir, globalDir, { event: "cli seen", rows: results, chars: JSON.stringify(results).length });
   if (values.json) {
     io.stdout(JSON.stringify(defuseValues({ label: DATA_LABEL, searched: total, results })));
     return 0;
@@ -1041,8 +1044,10 @@ function cmdSearch(io, dir, query, values) {
     }
   }
 
+  const globalDir = values["with-global"] ? otherStore(dir, globalStore(io.env)) : null;
   const { total, results, skipped, omitted, fuzzy } = rankedSearch(dir, text, {
     ...filtersFrom(values),
+    globalDir,
     cwd: io.cwd,
     limit,
     maxChars,
@@ -1054,7 +1059,7 @@ function cmdSearch(io, dir, query, values) {
 
   // A fuzzy answer is still a miss for the words asked: the log keeps it, so a synonym can fix it.
   if (results.length === 0 || fuzzy) logMiss(dir, text);
-  if (results.length > 0) logShown(dir, { event: "cli search", ids: results.map((r) => r.id), chars: JSON.stringify(results).length });
+  if (results.length > 0) logShownBoth(dir, globalDir, { event: "cli search", rows: results, chars: JSON.stringify(results).length });
   if (values.json) {
     io.stdout(JSON.stringify(defuseValues(results)));
     // The array on stdout stays as it is; what was left out, and the words a fuzzy answer used, go
@@ -1072,7 +1077,7 @@ function cmdSearch(io, dir, query, values) {
     io.stdout(defuse(`No memory holds these words. Close matches (fuzzy), using: ${fuzzy.corrections.map((c) => `${c.used} for ${c.asked}${c.via === "close spelling" ? "" : ` (${c.via})`}`).join(", ")}`));
   }
   for (const row of results) {
-    io.stdout(`${row.score}  ${row.id}  ${row.kind}  ${defuse(row.summary)}`);
+    io.stdout(`${row.score}  ${row.id}${row.store === "global" ? " [global]" : ""}  ${row.kind}  ${defuse(row.summary)}`);
     if (row.snippet) io.stdout(`      line: ${defuse(row.snippet)}`);
     // What verify found, when the code or another memory does not bear the memory out.
     if (row.check && row.check.why) io.stdout(defuse(`      check: ${row.check.verdict}, trust ${row.check.trust_score}/100: ${row.check.why}`));
@@ -1760,7 +1765,7 @@ export async function run(argv, givenIo = defaultIo()) {
           io.stderr(`warning: the store (${dir}) is inside the Stashpad install folder. An update may replace it. Set STASHPAD_DIR to a folder outside it.`);
         }
         if (values.http) return await cmdMcpHttp(io, dir, values, usageError);
-        await serveMcp({ dir, input: process.stdin, output: process.stdout });
+        await serveMcp({ dir, input: process.stdin, output: process.stdout, globalDir: values.global ? null : globalStore(io.env) });
         return 0;
       case "review":
         if (values.interactive) {

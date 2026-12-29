@@ -340,7 +340,7 @@ export async function cmdMcpHttp(io, dir, values, usageError) {
   if ((portText !== undefined && !digits(portText)) || !Number.isInteger(port) || port < 0 || port > 65535) return usageError(io, "--port must be a whole number from 0 to 65535");
   let server;
   try {
-    server = await startMcpHttp({ dir, port, env: io.env });
+    server = await startMcpHttp({ dir, port, env: io.env, globalDir: values.global ? null : globalStore(io.env) });
   } catch (error) {
     const hint = "Pick another with --port N, or use --port 0 to let the system choose.";
     if (error?.syscall === "listen" && error.code === "EADDRINUSE") throw new StoreError(`port ${port} is already in use. ${hint}`);

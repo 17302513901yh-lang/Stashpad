@@ -23,6 +23,11 @@ and a person decides what is kept. Read this once, then use the table below.
 | know whether a memory still holds | `check` on every `stashpad_search` result and `stashpad_get`; `stashpad_get {id, verify: true}`; `stashpad_recent {verify: true}` | a verdict (`confirmed`, `drifted`, `broken`, `contradicted`, `unchecked`), a trust score 0-100 and the evidence, from the code as it is now |
 | see what happened and when | `stashpad_timeline` | changes, handoffs and replaced memories, newest first; `around` a memory id or a date |
 
+A person can also keep a **global store**: what is true in every project, such as their language or commit style. The read
+tools search it together with the project, as one ranked list. Such a memory carries `store: "global"` and has no `check`,
+because it is not about this project's code. You only read it: a save goes to the project, and to change a global memory you
+tell the person.
+
 If your client does not run MCP, use the CLI. The commands are:
 `context`, `search`, `seen`, `get`, `save`, `decide`, `solved`, `forget`, `history`, `review`, `accept`, `reject`, `audit`, `verify`.
 `eval` checks the tool itself. `import` is for a person: it queues an export for review.

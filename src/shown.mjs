@@ -60,6 +60,15 @@ export function logShown(dir, { event, ids = [], chars = 0, session = null, now 
   }
 }
 
+// The same for an answer with memories from both stores: each store logs its own. rows: [{ id, store? }].
+export function logShownBoth(dir, globalDir, { event, rows, chars = 0 }) {
+  const wide = globalDir ? rows.filter((row) => row.store === "global") : [];
+  const own = rows.filter((row) => !wide.includes(row));
+  const share = rows.length === 0 ? 0 : Math.round((chars * wide.length) / rows.length);
+  logShown(dir, { event, ids: own.map((row) => row.id), chars: chars - share });
+  if (wide.length > 0) logShown(globalDir, { event, ids: wide.map((row) => row.id), chars: share });
+}
+
 // The newest whole lines of a log that fit in maxBytes.
 export function newestLines(text, maxBytes) {
   const lines = text.split("\n").filter(Boolean);

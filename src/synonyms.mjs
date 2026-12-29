@@ -144,8 +144,8 @@ export function loadStoreSynonyms(dir) {
   }
 }
 
-export function synonymMapFor(dir) {
-  return buildSynonymMap([...BUILTIN_GROUPS, ...loadStoreSynonyms(dir).groups]);
+export function synonymMapFor(...dirs) {
+  return buildSynonymMap([...BUILTIN_GROUPS, ...dirs.flatMap((dir) => loadStoreSynonyms(dir).groups)]);
 }
 
 let translations = null;

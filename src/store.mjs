@@ -890,25 +890,49 @@ const docOf = (entry) => ({
   source: entry, // the split words are kept per entry, for as long as the entry itself is kept
 });
 
-// The words the store uses, kept until a file in it changes.
+// The words the stores use, kept until a file in one of them changes.
 const vocabularies = new WeakMap();
-function vocabulary(entries, state) {
-  let words = state === null ? undefined : vocabularies.get(state);
-  if (words === undefined) {
-    words = vocabularyOf(entries.map((entry) => docTerms(docOf(entry))));
-    if (state !== null) vocabularies.set(state, words);
-  }
+function vocabulary(entries, state, wideState) {
+  const keep = state !== null && wideState !== null; // null: an encrypted store, of which nothing is kept
+  const known = keep ? vocabularies.get(state) : undefined;
+  if (known !== undefined && known.wideState === wideState) return known.words;
+  const words = vocabularyOf(entries.map((entry) => docTerms(docOf(entry))));
+  if (keep) vocabularies.set(state, { words, wideState });
   return words;
 }
 
+// The memories of the global store that go next to those of a project (options.globalDir): all but the
+// ones whose id the project uses itself. A global store that cannot be read, because it is encrypted
+// and there is no passphrase, never fails a search in the project; it is named in skipped.
+function readWide(globalDir, entries) {
+  if (!globalDir) return { entries: [], skipped: [], state: undefined };
+  try {
+    const own = new Set(entries.map((entry) => entry.id));
+    const { entries: all, skipped, state } = readAll(globalDir);
+    return { entries: all.filter((entry) => !own.has(entry.id)), skipped, state };
+  } catch (error) {
+    if (!(error instanceof StoreError)) throw error;
+    return { entries: [], skipped: [{ file: "global store", reason: error.message }], state: undefined };
+  }
+}
+
+// With globalDir both stores are ranked as one list: a score depends on how rare a word is in the
+// memories it is worked out over, so two lists ranked apart cannot be put together. globalIds says
+// which of the memories searched come from the global store; entries are those of the project alone.
 export function searchEntries(dir, query, options = {}) {
   const { entries, skipped, state } = readAll(dir);
-  const searched = filterEntries(entries, options);
+  const wide = readWide(options.globalDir, entries);
+  const all = wide.entries.length > 0 ? [...entries, ...wide.entries] : entries;
+  const searched = filterEntries(all, options);
   const docs = searched.map(docOf);
-  const synonyms = synonymMapFor(dir);
+  const synonyms = options.globalDir ? synonymMapFor(dir, options.globalDir) : synonymMapFor(dir);
   const translations = translationMap();
-  const expand = expander(() => vocabulary(entries, state), translations);
-  return { searched, docs, synonyms, ranked: bm25Rank(docs, query, { synonyms, translations, expand }), skipped, entries };
+  const expand = expander(() => vocabulary(all, state, wide.state), translations);
+  return {
+    searched, docs, synonyms, skipped: [...skipped, ...wide.skipped], entries,
+    globalIds: new Set(wide.entries.map((entry) => entry.id)),
+    ranked: bm25Rank(docs, query, { synonyms, translations, expand }),
+  };
 }
 
 export const summarizeEntry = summarize;

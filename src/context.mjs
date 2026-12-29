@@ -59,16 +59,35 @@ function taskFiles(root, cwd, given) {
   return { files: [...new Set(files)], from: files.length ? "given" : "none" };
 }
 
+// The current memories of the global store whose id the project does not use itself. A global store
+// that cannot be read (encrypted, no passphrase) adds nothing.
+function globalEntries(globalDir, own, today) {
+  if (!globalDir) return [];
+  try {
+    return readEntries(globalDir).entries.filter((entry) => !own.has(entry.id) && isCurrent(entry.meta, today));
+  } catch (error) {
+    if (error instanceof StoreError) return [];
+    throw error;
+  }
+}
+
 // Returns { text, sections: { rules, files, task, linked, maybe }: [{ id, kind, line, why, check? }],
 // disproved: [{ id, verdict, why }], left_out: [ids], files, files_from, open_handoffs, chars,
 // tokens_estimate, budget, store: { memories, chars } }.
-export function taskContext(dir, task, { files = null, maxChars = DEFAULT_CONTEXT_CHARS, cwd = process.cwd(), today = todayIso() } = {}) {
+//
+// globalDir adds the global store (what is true in every project): its pinned rules after the
+// project's own, and its memories in the one ranking. They carry store: "global".
+export function taskContext(dir, task, { files = null, maxChars = DEFAULT_CONTEXT_CHARS, cwd = process.cwd(), today = todayIso(), globalDir = null } = {}) {
   const request = String(task ?? "").trim().slice(0, 4000);
   if (request === "") throw new StoreError("say what the task is, in a sentence or a few words.");
   const root = projectRoot(dir, cwd);
   const about = taskFiles(root, cwd, files);
-  const current = readEntries(dir).entries.filter((entry) => isCurrent(entry.meta, today));
+  const { entries } = readEntries(dir);
+  const current = entries.filter((entry) => isCurrent(entry.meta, today));
   const byId = new Map(current.map((entry) => [entry.id, entry]));
+  const wide = globalEntries(globalDir, new Set(entries.map((entry) => entry.id)), today);
+  for (const entry of wide) byId.set(entry.id, entry);
+  const globalIds = new Set(wide.map((entry) => entry.id));
   const found = { rules: [], files: [], task: [], linked: [], maybe: [] };
   const placed = new Set();
   const disproved = [];
@@ -90,7 +109,7 @@ export function taskContext(dir, task, { files = null, maxChars = DEFAULT_CONTEX
     }
     let check = null;
     try {
-      check = round === null ? null : shortCheck(round.verify(entry));
+      check = round === null || globalIds.has(id) ? null : shortCheck(round.verify(entry));
     } catch {
       check = null;
     }
@@ -100,10 +119,11 @@ export function taskContext(dir, task, { files = null, maxChars = DEFAULT_CONTEX
     }
     const full = (entry.meta.kind === "decision" ? decisionLine(entry.body) : fixLine(entry.body)) ?? entry.body;
     const doubt = check && check.verdict !== "confirmed" && check.verdict !== "unchecked" && check.why ? ` (${check.verdict}: ${oneLine(check.why, 160)})` : "";
-    found[section].push({ id, kind: entry.meta.kind, trust: entry.meta.trust, line: `${oneLine(full, LINE_CHARS)}${doubt}`, why, ...(check ? { check } : {}) });
+    found[section].push({ id, kind: entry.meta.kind, trust: entry.meta.trust, line: `${oneLine(full, LINE_CHARS)}${doubt}`, why, ...(globalIds.has(id) ? { store: "global" } : {}), ...(check ? { check } : {}) });
   };
 
   for (const id of readPins(dir)) place("rules", id, "pinned");
+  if (wide.length > 0) for (const id of readPins(globalDir)) if (globalIds.has(id)) place("rules", id, "pinned in the global store");
 
   // Anchored to a file of the task: about the file itself before about a folder above it, decisions first.
   const anchored = [];
@@ -123,14 +143,14 @@ export function taskContext(dir, task, { files = null, maxChars = DEFAULT_CONTEX
   for (const { id, why } of anchored) place("files", id, why);
 
   // The task's own words, judged as recall does; the best of the rest go last.
-  const { results } = rankedSearch(dir, request, { limit: 30, explain: true, cwd });
+  const { results } = rankedSearch(dir, request, { limit: 30, explain: true, cwd, globalDir });
   const how = { short: new Set(keyTerms(request)).size <= 2, why: WHY_QUESTION.test(request) };
   const unsure = [];
   for (const row of results) {
-    if (!row.fuzzy && judge(dir, row, how).clear) place("task", row.id, `matches: ${row.snippet_terms.slice(0, 5).join(", ") || row.id}`);
+    if (!row.fuzzy && judge(globalIds.has(row.id) ? globalDir : dir, row, how).clear) place("task", row.id, `matches: ${row.snippet_terms.slice(0, 5).join(", ") || row.id}`);
     else unsure.push(row);
   }
-  const base = [...found.files, ...found.task].map((row) => row.id);
+  const base = [...found.files, ...found.task].map((row) => row.id).filter((id) => !globalIds.has(id));
   if (base.length > 0) {
     for (const n of neighboursOf(dir, base, 1, { today }).neighbours) if (n.current) place("linked", n.id, `${n.via.from} ${n.via.type} ${n.via.to}`);
   }
@@ -149,7 +169,7 @@ export function taskContext(dir, task, { files = null, maxChars = DEFAULT_CONTEX
     const limit = section === "rules" ? Math.min(maxChars * RULE_SHARE + used, maxChars - reserve) : maxChars - reserve;
     let titled = false;
     for (const row of rows) {
-      const line = `- [${row.kind}] ${row.id}: ${row.line}`;
+      const line = `- [${row.kind}] ${row.id}${row.store ? " (global)" : ""}: ${row.line}`;
       const cost = line.length + 1 + (titled ? 0 : TITLES[section].length + 1);
       if (used + cost > limit) {
         leftOut.push(row.id);

@@ -89,6 +89,10 @@ stashpad search sqlite --limit 1
 0.19  backup-v2  decision  Backups use SQLite for the plant log.
 ```
 
+Only the project's store is searched. `--with-global` adds your global store and ranks
+both as one list; a global memory is marked `[global]`, and `--json` gives each result
+its `store`.
+
 See also [get](#get), [misses](#misses) and [recall](#recall).
 
 ### `passport`

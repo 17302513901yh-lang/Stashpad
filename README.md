@@ -99,7 +99,7 @@ npm run build            # build dist/
 node bin/stashpad.mjs --help
 ```
 
-Memories live in `.stashpad/memories` of the project: the nearest folder above that has one, else the git root, so subfolders and git worktrees share one store. `stashpad where` shows which store a folder uses and why. Set `STASHPAD_DIR` or pass `--dir` to choose yourself. What is true in every project (your language, your commit style) goes in the global store: add `--global` (or `-g`).
+Memories live in `.stashpad/memories` of the project: the nearest folder above that has one, else the git root, so subfolders and git worktrees share one store. `stashpad where` shows which store a folder uses and why. Set `STASHPAD_DIR` or pass `--dir` to choose yourself. What is true in every project (your language, your commit style) goes in the global store: add `--global` (or `-g`). Agents read both: the hooks, the MCP tools, `context`, `recall` and `seen` put the two together, a project's memory wins when an id is in both, and a global memory is marked `global`. What an agent writes goes to the project only. `search` stays with the project unless you add `--with-global`.
 
 ## Use it
 
