@@ -29,6 +29,8 @@ You should see `The server answered with 11 tools.` Restart your agent app and a
 
 It knows 24 apps ([the list](docs/ANY-AGENT.md#connect-every-app-at-once)), and `stashpad connect --undo --yes` takes it out again. If something does not work, `stashpad doctor --client` starts the server the way an app does and says what to fix.
 
+Try the [ten-minute Tasklet tutorial](docs/TUTORIAL.md) for a walkthrough with a fictional project.
+
 <details>
 <summary><b>Claude Code plugin</b> (adds the hooks: memory at session start, after compaction, per prompt and per file)</summary>
 
