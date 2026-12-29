@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,6 +8,32 @@ import { checkClientLaunch, checkPathNode } from "../src/clientcheck.mjs";
 import { run } from "../src/cli.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+function serverFixture(t, source) {
+  const dir = mkdtempSync(join(tmpdir(), "stashpad-cc-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const bin = join(dir, "server.mjs");
+  writeFileSync(bin, source);
+  return { bin, dir };
+}
+
+test("a silent server times out with a diagnostic", { timeout: 30000 }, async (t) => {
+  const result = await checkClientLaunch(serverFixture(t, "process.stdin.resume();"));
+  assert.equal(result.ok, false);
+  assert.equal(result.tools, 0);
+  assert.match(result.detail, /no answer within \d+ seconds/);
+});
+
+test("client distinguishes invalid output from a protocol error", async (t) => {
+  for (const [line, diagnostic] of [
+    ["unexpected log", /not MCP/],
+    [JSON.stringify({ id: 1, error: { message: "initialization failed" } }), /initialization failed/],
+  ]) {
+    const result = await checkClientLaunch(serverFixture(t, `console.log(${JSON.stringify(line)}); process.stdin.resume();`));
+    assert.equal(result.ok, false);
+    assert.match(result.detail, diagnostic);
+  }
+});
 
 test("the server starts like an agent app starts it and lists its tools", async () => {
   const result = await checkClientLaunch({ dir: join(mkdtempSync(join(tmpdir(), "stashpad-cc-")), "s") });
