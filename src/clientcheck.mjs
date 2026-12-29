@@ -78,6 +78,8 @@ export function checkClientLaunch({ dir = null, bin = binPath(), nodePath = proc
         if (msg.error) finish({ ok: false, tools: 0, detail: `the server answered with an error: ${msg.error.message}`, fix: "See the error output below." });
       }
     });
+    // A server that is already gone closes the pipe. "exit" tells what happened, so a failed write is no news.
+    child.stdin.on("error", () => {});
     child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "stashpad-doctor", version: "1" } } })}\n`);
     child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
     child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" })}\n`);

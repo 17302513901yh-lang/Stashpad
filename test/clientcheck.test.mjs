@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import childProcess from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -50,6 +52,25 @@ test("a wrong command gives a clear reason instead of a hang", async () => {
 test("a server that crashes on start is reported with its error output", async () => {
   const result = await checkClientLaunch({ bin: join(root, "package.json") });
   assert.equal(result.ok, false);
+});
+
+test("a server that is gone before the first message is reported, not thrown", async (t) => {
+  const { bin } = serverFixture(t, "process.exit(3);");
+  const spawn = childProcess.spawn;
+  t.after(() => {
+    childProcess.spawn = spawn;
+    syncBuiltinESMExports();
+  });
+  // Hold this process until the server has stopped, so that every write finds a closed pipe.
+  childProcess.spawn = (...args) => {
+    const child = spawn(...args);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
+    return child;
+  };
+  syncBuiltinESMExports();
+  const result = await checkClientLaunch({ bin });
+  assert.equal(result.ok, false);
+  assert.match(result.detail, /stopped \(exit code 3\)/);
 });
 
 test("node on PATH is checked", () => {
