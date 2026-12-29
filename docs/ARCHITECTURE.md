@@ -10,6 +10,8 @@ graph LR
   cli --> brief["brief.mjs"]
   cli --> doctor["doctor.mjs"]
   cli --> setup["setup.mjs"]
+  cli --> connect["connect.mjs"]
+  connect --> clients["clients.mjs (the agent apps)"]
   cli --> hooks["hooks.mjs"]
   cli --> recall["recall.mjs"]
   cli --> pins["pins.mjs"]
@@ -86,6 +88,7 @@ graph LR
 | `decisions.mjs`, `anchors.mjs` | Decisions as memories with a fixed layout; file anchors: what a memory's files looked like when saved. |
 | `git.mjs` | The little Stashpad asks git: the branch, which files are not committed, which files differ since a revision, and the earlier version of a file by its blob id (for `verify`). |
 | `sessions.mjs`, `shown.mjs` | Per-session hook state; what Stashpad already put in front of an agent. |
+| `clients.mjs`, `connect.mjs` | `stashpad connect`: the table of agent apps (settings file, shape of an entry, which store fits), and the plan, write, repair and undo of that one entry. |
 | `setup.mjs`, `statusline.mjs` | The settings that connect an agent client; the one-line status bar for an agent app. |
 | `cli-more.mjs` | The commands added after 0.4 (`sync-check`, `link`, `links`, `stats`, the benchmark runner, backup and exports); `cli.mjs` dispatches to it. |
 | `links.mjs` | Typed links between memories (`links.json`), `[[id]]` mentions in a text, and the memories around one. |

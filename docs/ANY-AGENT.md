@@ -3,11 +3,32 @@
 Stashpad does not depend on one model or one company. There are three ways in; use whichever your agent supports. They all read and write the same plain files.
 
 1. **Plain commands.** Any agent that can run a shell command can use `stashpad search`, `stashpad save`, `stashpad brief`, `stashpad handover` and `stashpad verify` (is each memory still true for the code as it is now). See `AGENT-GUIDE.md`.
-2. **MCP (open standard).** Any MCP client can start `stashpad mcp` over stdio and gets ten tools. Run `stashpad setup` (or `stashpad setup opencode`, `codex`, `vscode`, `claude-code`) to print the settings. Stashpad prints them and never edits your client's files.
+2. **MCP (open standard).** Any MCP client can start `stashpad mcp` over stdio and gets ten tools. `stashpad connect` adds it to the agent apps on this computer; `stashpad setup` only prints the settings, for an app it does not know or when you would rather paste them.
 3. **A file the agent already reads.** `stashpad sync-agents AGENTS.md` puts a short brief between markers in `AGENTS.md`, which many agents read at the start. Run it again to refresh. Text outside the markers is not touched. That file then holds copies of your memories, so do not commit it if they are private.
 
 An AI that has none of the three, such as a chat in a browser, can read a **memory passport**: one Markdown file with the
 approved knowledge, which it can also add to. See [PASSPORT.md](PASSPORT.md).
+
+## Connect every app at once
+
+```sh
+stashpad connect                 # what it would do; changes nothing
+stashpad connect --yes           # do it
+stashpad connect codex cursor    # only these, also when they were not found
+stashpad connect --undo --yes    # take it out again
+```
+
+| Started in your project: uses that project's store | Editors: an entry in the project, with the project's store | No project: uses the global store |
+|---|---|---|
+| Claude Code, Codex, Gemini CLI, Copilot CLI, OpenCode, Kilo Code, Qwen Code, Kimi Code, Grok Build, Factory Droid, Amp, Crush, Cline, Goose | Cursor, VS Code, Kiro | Claude Desktop, Windsurf, Antigravity, Zed, LM Studio, OpenClaw, Hermes Agent |
+
+`--dir <store>` gives every app that one store, `--global` gives every app the global store.
+
+These files belong to other programs, so it is careful with them. Only the entry `stashpad` is added, repaired (when the
+Node or Stashpad it starts is gone) or removed. A copy of the file as it was goes to `~/.stashpad/connect-backups`. A
+file with comments, a YAML file or an entry with that name that starts something else is left alone, and you get the
+block to paste. For Claude Code its own `claude mcp add` does the work. Tried with the real Codex, OpenCode, Gemini CLI,
+Copilot CLI and Qwen Code; the other formats come from each app's documentation or from other tools that write them.
 
 ## Which MCP versions
 

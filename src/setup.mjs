@@ -1,5 +1,5 @@
-// Prints the settings that connect an agent client to Stashpad. It prints; it never edits a
-// client's files. Stashpad speaks plain MCP over stdio, so any client that supports MCP works.
+// Prints the settings that connect an agent client to Stashpad. It prints; connect.mjs is
+// what writes in a client's files. Stashpad speaks plain MCP over stdio, so any client that supports MCP works.
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 

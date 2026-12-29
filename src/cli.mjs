@@ -66,7 +66,7 @@ import { MAX_ERROR_CHARS, findSolved } from "./solved.mjs";
 import { hooksPaused, setHooksPaused } from "./hookswitch.mjs";
 import { statusLine } from "./statusline.mjs";
 import { clearShown, logShown, logShownBoth, shownReport } from "./shown.mjs";
-import { DEPTH_MESSAGE, cmdVerify, cmdBenchmark, cmdExportMore, cmdImportRestore, cmdLinks, cmdMcpHttp, cmdPassport, cmdStats, cmdSyncCheck, depthFrom, isMoreExportFormat, neighbourLines, neighbourRows } from "./cli-more.mjs";
+import { DEPTH_MESSAGE, cmdVerify, cmdBenchmark, cmdConnect, cmdExportMore, cmdImportRestore, cmdLinks, cmdMcpHttp, cmdPassport, cmdStats, cmdSyncCheck, depthFrom, isMoreExportFormat, neighbourLines, neighbourRows } from "./cli-more.mjs";
 import { checkOne, shortCheck } from "./verify.mjs";
 import { addAnchors, checkAnchors, checkRequested, hashPaths, pathFromUser, projectRoot, readAnchorsFile, reanchor, refuseGlobalAnchors, removeAnchors, requestAnchors, requestedFor, setAnchors } from "./anchors.mjs";
 export const USAGE = `Usage:
@@ -112,6 +112,8 @@ export const USAGE = `Usage:
   stashpad eval [--json]       run the fixed checks and baselines in a temporary store
   stashpad mcp                 serve the ten agent tools over stdio (for MCP clients)
   stashpad ui [--port N] [--open]   review and look through the memories in a page on this computer (Ctrl+C stops it)
+  stashpad connect [<app...>] [--yes] [--undo] [--dir <store> | --global] [--json]
+                                       put Stashpad in the settings of the agent apps on this computer (without --yes it only shows the plan)
   stashpad setup [generic|claude-code|vscode|codex|opencode|agents-md|gemini|cline]   print the settings that connect an agent to Stashpad
   stashpad setup claude-code --status-line   print the Claude Code status line setting
   stashpad where [--json]              which store this folder uses, and why
@@ -231,6 +233,7 @@ const OPTIONS = {
   today: { type: "boolean" },
   clear: { type: "boolean" },
   yes: { type: "boolean" },
+  undo: { type: "boolean" },
   around: { type: "string" },
   days: { type: "string" },
   cursor: { type: "string" },
@@ -344,7 +347,7 @@ export const COMMANDS = [
   "search", "context", "decide", "solved", "seen", "save", "get", "entities", "about", "shown", "misses",
   "synonym", "duplicates", "merge", "pin", "unpin", "pins", "recall", "hook",
   "hooks", "status-line", "confirm", "anchor", "unanchor", "anchors", "forget",
-  "eval", "import", "setup", "passport", "where", "doctor", "brief", "handover", "handoff",
+  "eval", "import", "connect", "setup", "passport", "where", "doctor", "brief", "handover", "handoff",
   "feedback", "lint", "sync-agents", "encrypt", "decrypt", "snapshot",
   "snapshots", "restore", "migrate", "contract", "mcp", "review", "accept",
   "reject", "export", "ui", "audit", "history", "list",
@@ -410,6 +413,10 @@ export const COMMAND_HELP = {
     "  stashpad passport make [--out <file>] [--kind decision,fact] [--exclude <id,id>] [--history] [--no-handoff] [--max-chars N] [--yes] [--json]",
     "                                       your approved knowledge in one readable file, for any other AI (without --out it only shows what goes in)",
     "  stashpad passport open <file> [--mine] [--yes] [--json]   bring a passport, or the notes an assistant handed back, into this store; they wait for your review",
+  ],
+  connect: [
+    "  stashpad connect [<app...>] [--yes] [--undo] [--dir <store> | --global] [--json]",
+    "                                       put Stashpad in the settings of the agent apps on this computer (without --yes it only shows the plan)",
   ],
   setup: [
     "  stashpad setup [generic|claude-code|vscode|codex|opencode|agents-md|gemini|cline]   print the settings that connect an agent to Stashpad",
@@ -1703,6 +1710,8 @@ export async function run(argv, givenIo = defaultIo()) {
       case "import":
         if (!id) return usageError(io, "import needs a file, for example: stashpad import notes.jsonl");
         return cmdImport(io, dir, id, values);
+      case "connect":
+        return await cmdConnect(io, positionals.slice(1), values, usageError);
       case "setup":
         return cmdSetup(io, dir, id, values);
       case "passport":

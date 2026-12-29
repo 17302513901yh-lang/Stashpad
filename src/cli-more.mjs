@@ -5,6 +5,9 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, writeFileSync } from "no
 import { basename, join } from "node:path";
 import { applyRestore, describePlan, exportFull, planRestore, publicPlan, readBackupFile } from "./backup.mjs";
 import { BENCHMARK_FORMATS, KS, runBenchmark } from "./benchmark.mjs";
+import { checkClientLaunch } from "./clientcheck.mjs";
+import { APPS } from "./clients.mjs";
+import { applyConnect, findApps, planConnect, publicStep } from "./connect.mjs";
 import { StoreError } from "./errors.mjs";
 import { DEFAULT_TYPE, MAX_DEPTH, addLink, checkLinkType, listLinks, neighboursOf, removeLink } from "./links.mjs";
 import { globalStore } from "./locate.mjs";
@@ -433,5 +436,46 @@ export function cmdVerify(io, dir, ids, values, usageError) {
     for (const p of proposals) io.stdout(defuse(p.status === "queued" ? `Proposed for review: ${p.queued} (${p.action === "supersede" ? `replaces ${p.id}` : `ends ${p.id}`})` : `Not proposed for ${p.id}: ${p.reason}`));
     io.stdout(queued.length ? `${queued.length} proposal(s) wait for a person: stashpad review` : "Nothing to propose.");
   } else if (found.results.some((r) => r.fix && r.fix.action !== "look")) io.stdout("Put the fixes in the review queue with: stashpad verify --propose (a person accepts or rejects each one)");
+  return code;
+}
+
+const CONNECT_WORDS = { add: "add", repair: "repair", remove: "remove", connected: "already connected", manual: "yours to do", absent: "nothing to remove" };
+
+// "stashpad connect": see connect.mjs for what it will and will not touch.
+export async function cmdConnect(io, names, values, usageError) {
+  if (values.dir !== undefined && values.global) return usageError(io, "connect takes --dir or --global, not both.");
+  const { unknown } = findApps(names);
+  if (unknown.length > 0) return usageError(io, `Unknown app "${unknown[0]}". Choose from: ${APPS.map((a) => a.id).join(", ")}. For any other MCP app: stashpad setup generic`);
+  const undo = values.undo === true;
+  const dir = values.dir ?? (values.global ? null : io.env.STASHPAD_DIR ?? null);
+  const options = { names, undo, cwd: io.cwd, env: io.env, dir, useGlobal: values.global === true, ...(io.home ? { home: io.home } : {}), ...(io.platform ? { platform: io.platform } : {}), ...(io.runCommand ? { runCommand: io.runCommand } : {}) };
+  const { project, plan, notFound } = planConnect(options);
+  const steps = values.yes ? applyConnect(plan, options) : plan;
+  const changes = steps.filter((s) => ["add", "repair", "remove"].includes(s.status));
+  const failed = steps.filter((s) => s.done === false);
+  // Started once the way an app does it, so a server that cannot start is known now and not in the app.
+  const launch = values.yes && !undo && changes.some((s) => s.done) ? await checkClientLaunch({ dir: globalStore(io.env), env: io.env }) : null;
+  const code = failed.length > 0 || launch?.ok === false ? 1 : 0;
+  if (values.json) {
+    io.stdout(JSON.stringify({ applied: values.yes === true, project, apps: steps.map(publicStep), not_found: notFound, ...(launch ? { server: { ok: launch.ok, detail: launch.detail } } : {}) }, null, 2));
+    return code;
+  }
+  if (steps.length === 0) {
+    io.stdout(undo ? "Stashpad is not in the settings of any agent app found here." : `No agent app found on this computer. Name one to connect it anyway: ${APPS.map((a) => a.id).join(", ")}`);
+    return code;
+  }
+  for (const s of steps) {
+    const word = s.done === true ? { add: "added", repair: "repaired", remove: "removed" }[s.status] : s.done === false ? "failed" : CONNECT_WORDS[s.status];
+    io.stdout(`${s.name}: ${word}${s.file ? `  ${s.file}` : ""}`);
+    if (s.error) io.stdout(`    ${s.error}`);
+    if (s.detail) io.stdout(`    ${s.detail.replace(/\n/g, "\n    ")}${s.paste ? ":" : ""}`);
+    if (s.paste) io.stdout(`    ${s.paste.replace(/\n/g, "\n    ")}`);
+    if (!undo && (s.status === "add" || s.status === "manual")) io.stdout(`    memory: ${s.memory}`);
+    if (s.backup) io.stdout(`    copy of the old file: ${s.backup}`);
+  }
+  if (!undo && changes.some((s) => s.inProject)) io.stdout("A settings file in the project holds paths of this computer; think twice before you commit it.");
+  if (launch) io.stdout(launch.ok ? `The server ${launch.detail}. Restart the apps, then ask one: "what do you remember about this project?"` : `The server does not start: ${launch.detail}. ${launch.fix}`);
+  if (!values.yes && changes.length > 0) io.stdout(`Nothing is changed yet. To do this: stashpad connect${names.length ? ` ${names.join(" ")}` : ""}${undo ? " --undo" : ""}${values.dir === undefined ? "" : ` --dir "${values.dir}"`}${values.global ? " --global" : ""} --yes`);
+  else if (values.yes && !undo && changes.some((s) => s.done)) io.stdout("To take it out again: stashpad connect --undo --yes");
   return code;
 }

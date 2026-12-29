@@ -7,9 +7,9 @@ import { randomBytes } from "node:crypto";
 const RETRY = new Set(["EPERM", "EACCES", "EBUSY"]);
 const pause = new Int32Array(new SharedArrayBuffer(4));
 
-export function writeAtomic(path, content) {
+export function writeAtomic(path, content, mode = 0o666) {
   const temp = `${path}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
-  writeFileSync(temp, content, { flag: "wx" });
+  writeFileSync(temp, content, { flag: "wx", mode });
   for (let attempt = 0; ; attempt += 1) {
     try {
       renameSync(temp, path);

@@ -24,11 +24,11 @@ Quick start in other languages: [Bahasa Indonesia](docs/README.id.md) · [简体
 
 ```bash
 npm install -g stashpad
-stashpad setup                  # prints the MCP settings for your agent app (generic, claude-code, vscode, codex, opencode, gemini, cline)
-stashpad doctor --client        # starts the server the way your agent app does and checks it answers
+stashpad connect                # finds your agent apps and shows what it would add to their settings
+stashpad connect --yes          # adds it, keeps a copy of each file, and checks that the server answers
 ```
 
-Expected: `client start: the server answered with 10 tools in ... ms` and `Nothing is broken.`
+Expected: `The server answered with 10 tools.` It knows 24 apps, from Codex, OpenCode, Gemini CLI and Copilot CLI to Cursor, VS Code, Zed and Claude Desktop ([the list](docs/ANY-AGENT.md#connect-every-app-at-once)). For any other MCP app, `stashpad setup` prints the block to paste.
 
 Claude Code users can install the plugin instead, which also adds the hooks below: `/plugin marketplace add laaielichter/stashpad`, then `/plugin install stashpad@stashpad` (or `stashpad@reverseport` from the [ReversePort marketplace](#sister-tools)).
 
@@ -175,7 +175,7 @@ Quit or press Ctrl+C to stop reviewing and keep the decisions already made.
 
 ## Use it from an MCP client
 
-`stashpad setup` prints the right block for your client, with the full path to Node (a bare `node` is the most common reason a server does not connect). It looks like this:
+`stashpad connect` puts the entry in the settings of the agent apps it finds, and `stashpad connect --undo --yes` takes it out again. To do it by hand, `stashpad setup` prints the right block for your client, with the full path to Node (a bare `node` is the most common reason a server does not connect). It looks like this:
 
 ```json
 {

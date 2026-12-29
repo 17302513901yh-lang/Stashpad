@@ -891,6 +891,23 @@ memories themselves. The examples reuse the fictional plant log from
 [Try the examples](#try-the-examples); `<store>` is your store directory,
 `<node>` your Node executable and `<checkout>` your source checkout.
 
+### `connect`
+
+Put Stashpad in the settings of the agent apps on this computer. Without `--yes` it only shows the plan. Name apps to do
+only those; `--undo` takes the entry out again; `--dir <store>` or `--global` chooses the store for all of them. `--json`
+gives the steps without anything else from your settings files. What it will not touch is in
+[ANY-AGENT.md](ANY-AGENT.md#connect-every-app-at-once).
+
+```sh
+stashpad connect codex
+```
+
+```text
+Codex: add  <home>/.codex/config.toml
+    memory: the store of the project it is started in, and the global one
+Nothing is changed yet. To do this: stashpad connect codex --yes
+```
+
 ### `setup`
 
 Print the settings that connect an agent client to Stashpad. Pass a client name
