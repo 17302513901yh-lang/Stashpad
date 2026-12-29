@@ -796,9 +796,16 @@ test("restore without --yes rejects names the real run refuses (#127)", async ()
 });
 
 
-test("export with an unknown --format names the refused value (#158)", async () => {
+test("export with an unknown --format names all supported formats and the refused value (#158, #259)", async () => {
   const dir = freshDir();
+  const message = 'export --format must be one of: jsonl, markdown, full, obsidian, claude-memory, cursor-mdc; not "csv".';
   const rejected = harness();
   assert.equal(await run(["export", "--format", "csv", "--dir", dir], rejected.io), 2);
-  assert.equal(rejected.err.join("\n"), 'export --format must be jsonl or markdown, not "csv".\nRun "stashpad --help" for all commands.');
+  assert.equal(rejected.out.length, 0);
+  assert.equal(rejected.err.join("\n"), `${message}\nRun "stashpad --help" for all commands.`);
+
+  const json = harness();
+  assert.equal(await run(["export", "--format", "csv", "--dir", dir, "--json"], json.io), 2);
+  assert.equal(json.out.length, 0);
+  assert.deepEqual(JSON.parse(json.err.at(-1)), { error: message, exit_code: 2 });
 });

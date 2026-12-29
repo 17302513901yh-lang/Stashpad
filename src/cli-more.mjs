@@ -27,7 +27,8 @@ import { decodeCursor, encodeCursor } from "./paging.mjs";
 import { MAX_PASSPORT_CHARS, MIN_PASSPORT_CHARS, makePassport, openPassport } from "./passport.mjs";
 import { VERDICTS, proposeCorrections, verifyStore } from "./verify.mjs";
 
-export const isMoreExportFormat = (format) => format === "full" || VENDOR_FORMATS.includes(format);
+export const MORE_EXPORT_FORMATS = ["full", ...VENDOR_FORMATS];
+export const isMoreExportFormat = (format) => MORE_EXPORT_FORMATS.includes(format);
 
 const digits = (text) => /^[0-9]+$/.test(text);
 

@@ -68,7 +68,7 @@ import { MAX_ERROR_CHARS, findSolved } from "./solved.mjs";
 import { hooksPaused, setHooksPaused } from "./hookswitch.mjs";
 import { statusLine } from "./statusline.mjs";
 import { clearShown, logShown, logShownBoth, shownReport } from "./shown.mjs";
-import { DEPTH_MESSAGE, cmdVerify, cmdBenchmark, cmdConnect, cmdExportMore, cmdImportRestore, cmdLinks, cmdMcpHttp, cmdMeaning, cmdPassport, cmdSessions, cmdStats, cmdSyncCheck, depthFrom, isMoreExportFormat, neighbourLines, neighbourRows } from "./cli-more.mjs";
+import { DEPTH_MESSAGE, MORE_EXPORT_FORMATS, cmdVerify, cmdBenchmark, cmdConnect, cmdExportMore, cmdImportRestore, cmdLinks, cmdMcpHttp, cmdMeaning, cmdPassport, cmdSessions, cmdStats, cmdSyncCheck, depthFrom, isMoreExportFormat, neighbourLines, neighbourRows } from "./cli-more.mjs";
 import { checkOne, shortCheck } from "./verify.mjs";
 import { addAnchors, checkAnchors, checkRequested, hashPaths, pathFromUser, projectRoot, readAnchorsFile, reanchor, refuseGlobalAnchors, removeAnchors, requestAnchors, requestedFor, setAnchors } from "./anchors.mjs";
 export const USAGE = `Usage:
@@ -897,11 +897,13 @@ async function cmdUi(io, dir, values) {
   return 0;
 }
 
+const EXPORT_FORMATS = ["jsonl", "markdown", ...MORE_EXPORT_FORMATS];
+
 function cmdExport(io, dir, values) {
-  if (isMoreExportFormat(values.format)) return cmdExportMore(io, dir, values, usageError);
-  if (encryptionOf(dir) !== null) io.stderr("note: this store is encrypted; the export is plain text. Keep it somewhere safe.");
   const format = values.format ?? "jsonl";
-  if (!["jsonl", "markdown"].includes(format)) return usageError(io, `export --format must be jsonl or markdown, not "${format}".`);
+  if (!EXPORT_FORMATS.includes(format)) return usageError(io, `export --format must be one of: ${EXPORT_FORMATS.join(", ")}; not "${format}".`);
+  if (isMoreExportFormat(format)) return cmdExportMore(io, dir, values, usageError);
+  if (encryptionOf(dir) !== null) io.stderr("note: this store is encrypted; the export is plain text. Keep it somewhere safe.");
   const exporter = format === "markdown" ? exportMarkdown : exportMemories;
   const { text, count, skipped } = exporter(dir, { includeEnded: values.all === true });
   for (const item of skipped) io.stderr(`skipped ${item.file}: ${item.reason}`);
