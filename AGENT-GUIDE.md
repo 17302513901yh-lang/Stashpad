@@ -31,7 +31,7 @@ tell the person.
 
 If your client does not run MCP, use the CLI. The commands are:
 `context`, `search`, `sessions`, `seen`, `get`, `save`, `decide`, `solved`, `forget`, `history`, `review`, `accept`, `reject`, `audit`, `verify`.
-`eval` checks the tool itself. `import` is for a person: it queues an export for review.
+`eval` checks the tool itself. `import` is for a person: it queues an export for review. The `mcp-memory` format groups observations and outgoing relations into one proposal per entity.
 Add `--json` for machine-readable output. Commands that change the store print exactly one JSON object on stdout (warnings stay on stderr); the keys are:
 
 | command | object |

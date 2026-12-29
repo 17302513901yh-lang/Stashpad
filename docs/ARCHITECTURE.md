@@ -71,7 +71,7 @@ graph LR
 | `mcp.mjs`, `contract.mjs` | The agent tools and the frozen tool contract (`docs/tool-contract.json`). |
 | `mcp-protocol.mjs` | The two generations of MCP side by side: `initialize` (up to 2025-11-25) and the requests that carry their own version (2026-07-28); what an agent is told about the server before it sees a tool. |
 | `ui.mjs`, `ui-data.mjs`, `ui/` | The local page: review queue, search, decisions, solved problems, what needs attention, map, timeline (only this computer, per-run token, text only); `ui-data.mjs` gathers what it shows. |
-| `importer.mjs`, `export.mjs`, `sources.mjs` | JSON Lines in and out; raw source copies. |
+| `importer.mjs`, `import-graph.mjs`, `export.mjs`, `sources.mjs` | JSON Lines in and out, MCP memory graph imports and raw source copies. |
 | `eval.mjs` | Fixed, deterministic checks and baselines (`stashpad eval`). |
 | `cli.mjs` | The command line: parses arguments, dispatches commands, returns an exit code. |
 | `index.mjs` | The package entry point; it only exposes the name. |

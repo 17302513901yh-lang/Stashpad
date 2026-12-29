@@ -7,6 +7,7 @@ import { DATA_LABEL, MAX_WAITING, defuse, defuseValues, fence, findInstructionLi
 import { serveMcp } from "./mcp.mjs";
 import { forgetVectors, meaningOf } from "./meaning.mjs";
 import { runEval } from "./eval.mjs";
+import { guessImportFormat } from "./import-graph.mjs";
 import { importMemories } from "./importer.mjs";
 import { lstatSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { exportMemories, exportMarkdown } from "./export.mjs";
@@ -105,7 +106,8 @@ export const USAGE = `Usage:
   stashpad accept <id>
   stashpad reject <id> [--reason "<why>"]
   stashpad audit [<id>] [--limit N] [--json]
-  stashpad import <file> [--format jsonl|text] [--source-ref "<source>"]   queue memories from an export
+  stashpad import <file> [--format jsonl|text|mcp-memory] [--source-ref "<source>"]   queue memories from an export
+  mcp-memory: https://github.com/modelcontextprotocol/servers/tree/main/src/memory
   stashpad passport make [--out <file>] [--kind decision,fact] [--exclude <id,id>] [--history] [--no-handoff] [--max-chars N] [--yes] [--json]
                                        your approved knowledge in one readable file, for any other AI (without --out it only shows what goes in)
   stashpad passport open <file> [--mine] [--yes] [--json]   bring a passport, or the notes an assistant handed back, into this store; they wait for your review
@@ -417,7 +419,8 @@ export const COMMAND_HELP = {
     "  stashpad eval --dataset <file> [--format longmemeval|locomo|jsonl] [--limit N] [--json]   retrieval recall@k and MRR on a benchmark file you supply (no model, no judge)",
   ],
   import: [
-    "  stashpad import <file> [--format jsonl|text] [--source-ref \"<source>\"]   queue memories from an export",
+    "  stashpad import <file> [--format jsonl|text|mcp-memory] [--source-ref \"<source>\"]   queue memories from an export",
+    "  mcp-memory: https://github.com/modelcontextprotocol/servers/tree/main/src/memory",
     "  stashpad import <backup.json> --restore [--yes] [--json]   put a full backup back as it was (a person only; without --yes it only shows what would happen)",
   ],
   passport: [
@@ -817,9 +820,12 @@ function cmdReject(io, dir, id, values) {
 function cmdImport(io, dir, file, values) {
   // A full backup goes back as it was, not through the review queue (docs/BACKUP.md).
   if (values.restore) return cmdImportRestore(io, dir, file, values);
-  const format = values.format ?? (file.endsWith(".jsonl") ? "jsonl" : "text");
-  if (!["jsonl", "text"].includes(format)) return usageError(io, `import --format must be jsonl or text, not "${format}".`);
+  if (values.format !== undefined && !["jsonl", "text", "mcp-memory"].includes(values.format)) {
+    return usageError(io, `import --format must be jsonl, text or mcp-memory, not "${values.format}".`);
+  }
   const content = readFileSync(file, "utf8");
+  const format = values.format ?? guessImportFormat(file, content.replace(/^\uFEFF/, ""));
+  if (!values.format && format === "mcp-memory") io.stderr("Detected mcp-memory graph.");
   const { queued, skipped, total, queue_full: queueFull } = importMemories(dir, content, {
     format,
     sourceRef: values["source-ref"] ?? `import: ${file}`,

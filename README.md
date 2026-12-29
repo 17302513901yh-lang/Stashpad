@@ -212,6 +212,7 @@ it found by meaning alone.
 
 ```bash
 stashpad eval                          # 40 notes, 33 queries (English and Dutch), safety checks; no language model is called. Paraphrased questions are measured too (about 2 of 3 found): word search misses some rewordings, and that is reported openly.
+stashpad import memory.jsonl --format mcp-memory  # queue one memory per graph entity
 stashpad import notes.jsonl            # queue memories from an export; they wait for review
 stashpad export --out memories.jsonl   # current memories as JSON Lines, for a script or another store (--all adds ended ones)
 stashpad export --format full --out backup.json   # a backup that restores exactly: all fields, ended memories, pins, anchors, links
@@ -235,7 +236,9 @@ If the port is in use or permission to listen is denied, the command exits with 
 
 Only this computer can reach the page. It is a small local page with no outside resources. See [the decision](docs/decisions/ui.md).
 
-Imports come in as JSON Lines (`id`, `kind`, `text`, optional `valid_from`, `source_ref`) or as plain text, one fact per paragraph.
+Import JSON Lines (`id`, `kind`, `text`, optional `valid_from`, `source_ref`) or plain text, one fact per paragraph.
+
+For the [MCP reference memory server](https://github.com/modelcontextprotocol/servers/tree/main/src/memory), Stashpad detects `.jsonl` and legacy `.json` files containing only entity and relation records. Use `--format mcp-memory` for other filenames or to report malformed lines by number. Each entity's observations and outgoing relations wait for review together. Entities over 4000 characters are skipped with a reason. Importing the same file again skips IDs already waiting or accepted.
 
 ## Principles
 
