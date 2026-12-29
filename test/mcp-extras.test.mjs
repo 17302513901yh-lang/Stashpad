@@ -171,6 +171,7 @@ test("every structured answer fits the output schema its tool declares", () => {
     stashpad_about: [{ name: "Postgres" }, { name: "nothing-known" }],
     stashpad_feedback: [{ id: "db-choice", signal: "helpful" }],
     stashpad_timeline: [{}, { around: "db-choice" }, { limit: 1 }],
+    stashpad_sessions: [{ query: "zebra crossing" }],
   };
   assert.deepEqual(Object.keys(calls).sort(), Object.keys(OUTPUT_SCHEMAS).sort(), "a case for every tool with a schema");
   for (const [name, list] of Object.entries(calls)) {

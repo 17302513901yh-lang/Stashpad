@@ -5,14 +5,20 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, writeFileSync } from "no
 import { basename, join } from "node:path";
 import { applyRestore, describePlan, exportFull, planRestore, publicPlan, readBackupFile } from "./backup.mjs";
 import { BENCHMARK_FORMATS, KS, runBenchmark } from "./benchmark.mjs";
+import { checkClientLaunch } from "./clientcheck.mjs";
+import { APPS } from "./clients.mjs";
+import { applyConnect, findApps, planConnect, publicStep } from "./connect.mjs";
 import { StoreError } from "./errors.mjs";
+import { isValidDay } from "./memory-format.mjs";
 import { DEFAULT_TYPE, MAX_DEPTH, addLink, checkLinkType, listLinks, neighboursOf, removeLink } from "./links.mjs";
 import { globalStore } from "./locate.mjs";
 import { MCP_HTTP_PORT, startMcpHttp } from "./mcp-http.mjs";
-import { defuse, defuseValues } from "./security.mjs";
+import { DEFAULT_PAST_CHARS, readSession, searchSessions, setPastSessions } from "./pastsessions.mjs";
+import { DATA_LABEL, defuse, defuseValues, fence } from "./security.mjs";
 import { describeStats, storeStats } from "./stats.mjs";
 import { listMemories } from "./store.mjs";
 import { setAuditAuthor, syncCheck } from "./synccheck.mjs";
+import { DEFAULT_MEANING, buildMeaning, localAddress, meaningSettings, setMeaning, tryMeaning } from "./meaning.mjs";
 import { VENDOR_FORMATS, vendorExport } from "./vendor.mjs";
 import { encryptionOf } from "./vault.mjs";
 import { projectRoot } from "./anchors.mjs";
@@ -340,7 +346,7 @@ export async function cmdMcpHttp(io, dir, values, usageError) {
   if ((portText !== undefined && !digits(portText)) || !Number.isInteger(port) || port < 0 || port > 65535) return usageError(io, "--port must be a whole number from 0 to 65535");
   let server;
   try {
-    server = await startMcpHttp({ dir, port, env: io.env });
+    server = await startMcpHttp({ dir, port, env: io.env, globalDir: values.global ? null : globalStore(io.env) });
   } catch (error) {
     const hint = "Pick another with --port N, or use --port 0 to let the system choose.";
     if (error?.syscall === "listen" && error.code === "EADDRINUSE") throw new StoreError(`port ${port} is already in use. ${hint}`);
@@ -434,4 +440,117 @@ export function cmdVerify(io, dir, ids, values, usageError) {
     io.stdout(queued.length ? `${queued.length} proposal(s) wait for a person: stashpad review` : "Nothing to propose.");
   } else if (found.results.some((r) => r.fix && r.fix.action !== "look")) io.stdout("Put the fixes in the review queue with: stashpad verify --propose (a person accepts or rejects each one)");
   return code;
+}
+
+const CONNECT_WORDS = { add: "add", repair: "repair", remove: "remove", connected: "already connected", manual: "yours to do", absent: "nothing to remove" };
+
+// "stashpad connect": see connect.mjs for what it will and will not touch.
+export async function cmdConnect(io, names, values, usageError) {
+  if (values.dir !== undefined && values.global) return usageError(io, "connect takes --dir or --global, not both.");
+  const { unknown } = findApps(names);
+  if (unknown.length > 0) return usageError(io, `Unknown app "${unknown[0]}". Choose from: ${APPS.map((a) => a.id).join(", ")}. For any other MCP app: stashpad setup generic`);
+  const undo = values.undo === true;
+  const dir = values.dir ?? (values.global ? null : io.env.STASHPAD_DIR ?? null);
+  const options = { names, undo, cwd: io.cwd, env: io.env, dir, useGlobal: values.global === true, ...(io.home ? { home: io.home } : {}), ...(io.platform ? { platform: io.platform } : {}), ...(io.runCommand ? { runCommand: io.runCommand } : {}) };
+  const { project, plan, notFound } = planConnect(options);
+  const steps = values.yes ? applyConnect(plan, options) : plan;
+  const changes = steps.filter((s) => ["add", "repair", "remove"].includes(s.status));
+  const failed = steps.filter((s) => s.done === false);
+  // Started once the way an app does it, so a server that cannot start is known now and not in the app.
+  const launch = values.yes && !undo && changes.some((s) => s.done) ? await checkClientLaunch({ dir: globalStore(io.env), env: io.env }) : null;
+  const code = failed.length > 0 || launch?.ok === false ? 1 : 0;
+  if (values.json) {
+    io.stdout(JSON.stringify({ applied: values.yes === true, project, apps: steps.map(publicStep), not_found: notFound, ...(launch ? { server: { ok: launch.ok, detail: launch.detail } } : {}) }, null, 2));
+    return code;
+  }
+  if (steps.length === 0) {
+    io.stdout(undo ? "Stashpad is not in the settings of any agent app found here." : `No agent app found on this computer. Name one to connect it anyway: ${APPS.map((a) => a.id).join(", ")}`);
+    return code;
+  }
+  for (const s of steps) {
+    const word = s.done === true ? { add: "added", repair: "repaired", remove: "removed" }[s.status] : s.done === false ? "failed" : CONNECT_WORDS[s.status];
+    io.stdout(`${s.name}: ${word}${s.file ? `  ${s.file}` : ""}`);
+    if (s.error) io.stdout(`    ${s.error}`);
+    if (s.detail) io.stdout(`    ${s.detail.replace(/\n/g, "\n    ")}${s.paste ? ":" : ""}`);
+    if (s.paste) io.stdout(`    ${s.paste.replace(/\n/g, "\n    ")}`);
+    if (!undo && (s.status === "add" || s.status === "manual")) io.stdout(`    memory: ${s.memory}`);
+    if (s.backup) io.stdout(`    copy of the old file: ${s.backup}`);
+  }
+  if (!undo && changes.some((s) => s.inProject)) io.stdout("A settings file in the project holds paths of this computer; think twice before you commit it.");
+  if (launch) io.stdout(launch.ok ? `The server ${launch.detail}. Restart the apps, then ask one: "what do you remember about this project?"` : `The server does not start: ${launch.detail}. ${launch.fix}`);
+  if (!values.yes && changes.length > 0) io.stdout(`Nothing is changed yet. To do this: stashpad connect${names.length ? ` ${names.join(" ")}` : ""}${undo ? " --undo" : ""}${values.dir === undefined ? "" : ` --dir "${values.dir}"`}${values.global ? " --global" : ""} --yes`);
+  else if (values.yes && !undo && changes.some((s) => s.done)) io.stdout("To take it out again: stashpad connect --undo --yes");
+  return code;
+}
+
+// "stashpad sessions": see pastsessions.mjs.
+export function cmdSessions(io, dir, words, values, usageError) {
+  if (values.on || values.off) {
+    if (values.on && values.off) return usageError(io, "sessions takes --on or --off, not both.");
+    setPastSessions(values.on === true, io.env);
+    io.stdout(values.on ? "Earlier agent sessions can be looked up again." : "Earlier agent sessions are no longer looked up on this computer, from the command line or by an agent.");
+    return 0;
+  }
+  const number = (name, low, high, fallback) => {
+    if (values[name] === undefined) return fallback;
+    const n = Number(values[name]);
+    return digits(values[name]) && n >= low && n <= high ? n : null;
+  };
+  const limit = number("limit", 1, 20, 5);
+  if (limit === null) return usageError(io, `--limit must be a whole number from 1 to 20, not "${values.limit}".`);
+  const maxChars = number("max-chars", 500, 20000, DEFAULT_PAST_CHARS);
+  if (maxChars === null) return usageError(io, `--max-chars must be a whole number from 500 to 20000, not "${values["max-chars"]}".`);
+  if (values.since !== undefined && !isValidDay(values.since)) return usageError(io, `--since must be a date like 2026-10-01, not "${values.since}".`);
+  const where = { env: io.env, cwd: io.cwd, maxChars, ...(io.home ? { home: io.home } : {}) };
+  const when = (at) => (at ? at.slice(0, 16).replace("T", " ") : "no date");
+  if (values.read !== undefined) {
+    if (words.length > 0) return usageError(io, "sessions takes words to search or --read <ref>, not both.");
+    const found = readSession(dir, values.read, where);
+    if (values.json) io.stdout(JSON.stringify(defuseValues({ label: DATA_LABEL, ...found })));
+    else io.stdout(fence(found.messages.map((m) => `[${m.ref}] ${when(m.at)} ${m.role}: ${m.text}`).join("\n\n")));
+    return 0;
+  }
+  if (words.length === 0) return usageError(io, 'sessions needs words that were said, for example: stashpad sessions "retry queue"');
+  const found = searchSessions(dir, words.join(" "), { ...where, limit, agent: values.agent ?? null, since: values.since ?? null });
+  if (values.json) {
+    io.stdout(JSON.stringify(defuseValues({ label: DATA_LABEL, ...found })));
+    return 0;
+  }
+  const note = found.not_searched ? ` (${found.not_searched} too large or not readable)` : "";
+  if (found.results.length === 0) io.stdout(`Nothing found in ${found.sessions} earlier session(s) of this project${note}.`);
+  else {
+    io.stdout(fence(found.results.map((r) => `[${r.ref}] ${when(r.at)} ${r.role}: ${r.snippet}${r.asked ? `\n    asked: ${r.asked}` : ""}`).join("\n")));
+    io.stdout(`${found.sessions} session(s) searched${note}${found.more ? `, ${found.more} more match(es)` : ""}. Read around one: stashpad sessions --read ${found.results[0].ref}`);
+  }
+  return 0;
+}
+
+// "stashpad meaning": see meaning.mjs.
+export async function cmdMeaning(io, dir, values, usageError) {
+  if (values.on && values.off) return usageError(io, "meaning takes --on or --off, not both.");
+  if (!values.on && (values.url !== undefined || values.model !== undefined)) return usageError(io, "--url and --model go with --on.");
+  const say = (state, text) => {
+    io.stdout(values.json ? JSON.stringify(state) : text);
+    return 0;
+  };
+  if (values.off) {
+    setMeaning(null, io.env);
+    return say({ meaning: "off" }, "Search by meaning is off, and its vectors are removed. Searching by words works as before.");
+  }
+  if (!values.on) {
+    const now = meaningSettings(io.env);
+    return now
+      ? say({ meaning: "on", ...now }, `Search by meaning is on: ${now.model} at ${now.url}`)
+      : say({ meaning: "off" }, `Search by meaning is off. With Ollama: "ollama pull ${DEFAULT_MEANING.model}", then "stashpad meaning --on". Another local server: --url <address> --model <name>`);
+  }
+  const settings = { url: localAddress(values.url ?? DEFAULT_MEANING.url), model: values.model ?? DEFAULT_MEANING.model };
+  try {
+    await tryMeaning(settings);
+    const { memories, made } = await buildMeaning(dir, settings, { env: io.env, onProgress: (done, all) => all > 100 && io.stderr(`${done} of ${all} memories`) });
+    setMeaning(settings, io.env);
+    return say({ meaning: "on", ...settings, memories, embedded: made }, `Search by meaning is on: ${settings.model} at ${settings.url}, ${memories} memories in this store ready. Results that share no word with a question are marked.`);
+  } catch (error) {
+    if (error instanceof StoreError) throw error;
+    throw new StoreError(`search by meaning stays off: ${settings.model} at ${settings.url} does not work: ${error.message}`);
+  }
 }

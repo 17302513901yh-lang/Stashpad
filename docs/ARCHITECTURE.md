@@ -5,11 +5,13 @@ Stashpad is a Node 20 package with no dependencies. One entry point (`bin/stashp
 ```mermaid
 graph LR
   bin["bin/stashpad.mjs"] --> cli["cli.mjs"]
-  cli --> mcp["mcp.mjs (10 tools, stdio)"]
+  cli --> mcp["mcp.mjs (11 tools, stdio)"]
   cli --> ui["ui.mjs (local review page)"]
   cli --> brief["brief.mjs"]
   cli --> doctor["doctor.mjs"]
   cli --> setup["setup.mjs"]
+  cli --> connect["connect.mjs"]
+  connect --> clients["clients.mjs (the agent apps)"]
   cli --> hooks["hooks.mjs"]
   cli --> recall["recall.mjs"]
   cli --> pins["pins.mjs"]
@@ -18,6 +20,7 @@ graph LR
   hooks --> recall
   hooks --> pins
   mcp --> misses
+  mcp --> protocol["mcp-protocol.mjs (MCP versions)"]
   mcp --> extras["mcp-extras.mjs (resources, prompts)"]
   mcp --> rank["rank.mjs (prior, snippets, fuzzy)"]
   mcp --> timeline["timeline.mjs"]
@@ -66,8 +69,9 @@ graph LR
 | `brief.mjs` | The short session brief and the `AGENTS.md` block. |
 | `doctor.mjs` | Setup and store checks with a fix per problem, plus a built-in round trip. |
 | `mcp.mjs`, `contract.mjs` | The agent tools and the frozen tool contract (`docs/tool-contract.json`). |
+| `mcp-protocol.mjs` | The two generations of MCP side by side: `initialize` (up to 2025-11-25) and the requests that carry their own version (2026-07-28); what an agent is told about the server before it sees a tool. |
 | `ui.mjs`, `ui-data.mjs`, `ui/` | The local page: review queue, search, decisions, solved problems, what needs attention, map, timeline (only this computer, per-run token, text only); `ui-data.mjs` gathers what it shows. |
-| `importer.mjs`, `export.mjs`, `sources.mjs` | JSON Lines in and out; raw source copies. |
+| `importer.mjs`, `import-graph.mjs`, `export.mjs`, `sources.mjs` | JSON Lines in and out, MCP memory graph imports and raw source copies. |
 | `eval.mjs` | Fixed, deterministic checks and baselines (`stashpad eval`). |
 | `cli.mjs` | The command line: parses arguments, dispatches commands, returns an exit code. |
 | `index.mjs` | The package entry point; it only exposes the name. |
@@ -84,6 +88,9 @@ graph LR
 | `decisions.mjs`, `anchors.mjs` | Decisions as memories with a fixed layout; file anchors: what a memory's files looked like when saved. |
 | `git.mjs` | The little Stashpad asks git: the branch, which files are not committed, which files differ since a revision, and the earlier version of a file by its blob id (for `verify`). |
 | `sessions.mjs`, `shown.mjs` | Per-session hook state; what Stashpad already put in front of an agent. |
+| `meaning.mjs` | Optional search by meaning: the setting of this computer, the local embedding model, the kept vectors, and how they join the word ranking. |
+| `pastsessions.mjs` | `stashpad sessions` and `stashpad_sessions`: finds this project's session files of six agent apps, reads what was said, and searches it with the same word search. Reads only. |
+| `clients.mjs`, `connect.mjs` | `stashpad connect`: the table of agent apps (settings file, shape of an entry, which store fits), and the plan, write, repair and undo of that one entry. |
 | `setup.mjs`, `statusline.mjs` | The settings that connect an agent client; the one-line status bar for an agent app. |
 | `cli-more.mjs` | The commands added after 0.4 (`sync-check`, `link`, `links`, `stats`, the benchmark runner, backup and exports); `cli.mjs` dispatches to it. |
 | `links.mjs` | Typed links between memories (`links.json`), `[[id]]` mentions in a text, and the memories around one. |
@@ -133,5 +140,6 @@ graph LR
   one `<stashpad-data>` block; in all recalled text, tags that could pass for harness text (`</system-reminder>`,
   `<system>`, `<instructions>`, `</stashpad-data>`, …) lose their `<` (it becomes `‹`), and control characters are
   removed. Such tags are also flagged at write time, so review shows them.
-- No network access, no model calls, no telemetry.
+- No network access, no model calls, no telemetry. The one exception is off until a person switches it on:
+  `meaning.mjs` asks an embedding model on a loopback address.
 - Encryption is optional and off by default; when on, every data file and snapshot is sealed.

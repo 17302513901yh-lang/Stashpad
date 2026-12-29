@@ -1,5 +1,6 @@
 // Imports memories from a text export or JSON Lines. Every imported memory waits for review.
 import { createHash } from "node:crypto";
+import { parseGraph } from "./import-graph.mjs";
 import { QUEUE_FULL, StoreError, saveMany } from "./store.mjs";
 
 // JSON Lines: one object per line with id, kind, text, and optional valid_from and source_ref.
@@ -8,6 +9,8 @@ export function parseImport(content, format) {
   const items = [];
   const errors = [];
   if (content.startsWith("\uFEFF")) content = content.slice(1);
+
+  if (format === "mcp-memory") return parseGraph(content);
 
   if (format === "jsonl") {
     content.split("\n").forEach((line, index) => {
@@ -42,7 +45,7 @@ export function parseImport(content, format) {
     return { items, errors };
   }
 
-  throw new StoreError(`unknown format "${format}". Use jsonl or text.`);
+  throw new StoreError(`unknown format "${format}". Use jsonl, text or mcp-memory.`);
 }
 
 // Every item goes through the normal save path, so it is checked and queued for review. The store

@@ -5,7 +5,9 @@ import { parseArgs } from "node:util";
 import { KINDS, TRUST_BY_SOURCE, isValidDay, parseMemory } from "./memory-format.mjs";
 import { DATA_LABEL, MAX_WAITING, defuse, defuseValues, fence, findInstructionLikeText } from "./security.mjs";
 import { serveMcp } from "./mcp.mjs";
+import { forgetVectors, meaningOf } from "./meaning.mjs";
 import { runEval } from "./eval.mjs";
+import { guessImportFormat } from "./import-graph.mjs";
 import { importMemories } from "./importer.mjs";
 import { lstatSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { exportMemories, exportMarkdown } from "./export.mjs";
@@ -22,7 +24,7 @@ import { recallBoth } from "./recall.mjs";
 import { rankedSearch } from "./rank.mjs";
 import { timeline, timelineOptionError } from "./timeline.mjs";
 import { decodeCursor, encodeCursor } from "./paging.mjs";
-import { globalStore, locateStore } from "./locate.mjs";
+import { globalStore, locateStore, otherStore } from "./locate.mjs";
 import { addSynonyms, logMiss, missReport } from "./misses.mjs";
 import { MAX_GROUP_SIZE } from "./synonyms.mjs";
 import { runDoctor } from "./doctor.mjs";
@@ -65,8 +67,8 @@ import { fixBody, fixId } from "./fixes.mjs";
 import { MAX_ERROR_CHARS, findSolved } from "./solved.mjs";
 import { hooksPaused, setHooksPaused } from "./hookswitch.mjs";
 import { statusLine } from "./statusline.mjs";
-import { clearShown, logShown, shownReport } from "./shown.mjs";
-import { DEPTH_MESSAGE, cmdVerify, cmdBenchmark, cmdExportMore, cmdImportRestore, cmdLinks, cmdMcpHttp, cmdPassport, cmdStats, cmdSyncCheck, depthFrom, isMoreExportFormat, neighbourLines, neighbourRows } from "./cli-more.mjs";
+import { clearShown, logShown, logShownBoth, shownReport } from "./shown.mjs";
+import { DEPTH_MESSAGE, cmdVerify, cmdBenchmark, cmdConnect, cmdExportMore, cmdImportRestore, cmdLinks, cmdMcpHttp, cmdMeaning, cmdPassport, cmdSessions, cmdStats, cmdSyncCheck, depthFrom, isMoreExportFormat, neighbourLines, neighbourRows } from "./cli-more.mjs";
 import { checkOne, shortCheck } from "./verify.mjs";
 import { addAnchors, checkAnchors, checkRequested, hashPaths, pathFromUser, projectRoot, readAnchorsFile, reanchor, refuseGlobalAnchors, removeAnchors, requestAnchors, requestedFor, setAnchors } from "./anchors.mjs";
 export const USAGE = `Usage:
@@ -79,7 +81,7 @@ export const USAGE = `Usage:
   stashpad get <id> [--json]
   stashpad history <id> [--json]
   stashpad list [--all] [filters] [--json]
-  stashpad search <words...> [--limit N] [--max-chars N] [--all] [filters] [--explain] [--json]
+  stashpad search <words...> [--limit N] [--max-chars N] [--with-global] [--all] [filters] [--explain] [--json]
       filters: --kind decision,preference  --source-type user,agent  --as-of YYYY-MM-DD (what was valid that day)
                --since YYYY-MM-DD  --until YYYY-MM-DD (on valid_from)
   stashpad context "<task>" [--files a,b] [--max-chars N] [--json]   what to know before a task: rules, the files' memories, decisions, solved problems, within a budget
@@ -104,14 +106,17 @@ export const USAGE = `Usage:
   stashpad accept <id>
   stashpad reject <id> [--reason "<why>"]
   stashpad audit [<id>] [--limit N] [--json]
-  stashpad import <file> [--format jsonl|text] [--source-ref "<source>"]   queue memories from an export
+  stashpad import <file> [--format jsonl|text|mcp-memory] [--source-ref "<source>"]   queue memories from an export
+  mcp-memory: https://github.com/modelcontextprotocol/servers/tree/main/src/memory
   stashpad passport make [--out <file>] [--kind decision,fact] [--exclude <id,id>] [--history] [--no-handoff] [--max-chars N] [--yes] [--json]
                                        your approved knowledge in one readable file, for any other AI (without --out it only shows what goes in)
   stashpad passport open <file> [--mine] [--yes] [--json]   bring a passport, or the notes an assistant handed back, into this store; they wait for your review
   stashpad export [--format jsonl|markdown] [--all] [--out <file>]   export memories (current only; --all adds ended ones)
   stashpad eval [--json]       run the fixed checks and baselines in a temporary store
-  stashpad mcp                 serve the ten agent tools over stdio (for MCP clients)
+  stashpad mcp                 serve the eleven agent tools over stdio (for MCP clients)
   stashpad ui [--port N] [--open]   review and look through the memories in a page on this computer (Ctrl+C stops it)
+  stashpad connect [<app...>] [--yes] [--undo] [--dir <store> | --global] [--json]
+                                       put Stashpad in the settings of the agent apps on this computer (without --yes it only shows the plan)
   stashpad setup [generic|claude-code|vscode|codex|opencode|agents-md|gemini|cline]   print the settings that connect an agent to Stashpad
   stashpad setup claude-code --status-line   print the Claude Code status line setting
   stashpad where [--json]              which store this folder uses, and why
@@ -143,6 +148,10 @@ export const USAGE = `Usage:
   stashpad links [<id>] [--depth N] [--json]   every link, or one memory's links and the memories around it
   stashpad sync-check [--fix] [--author on|off] [--json]   is the store ready to share through git: merge driver, conflict markers, diverged ids
   stashpad stats [--json]              a digest of the store: counts by kind, source and age, review queue, unconfirmed, never shown, most recalled, size
+  stashpad meaning [--on [--url <address>] [--model <name>]] [--off] [--json]
+                                       optional: also search by meaning, with an embedding model on this computer (Ollama, LM Studio, llama.cpp)
+  stashpad sessions <words...> [--agent <app>] [--since YYYY-MM-DD] [--limit N] [--max-chars N] [--json]   what was said in earlier agent sessions in this project
+  stashpad sessions --read <ref> [--max-chars N] [--json]   read around one result; --off and --on switch this lookup for this computer
   stashpad timeline [--around <id|YYYY-MM-DD>] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--days N] [--limit N] [--cursor <c>] [--json]   what happened, newest first: changes, handoffs, replaced memories
   stashpad verify [<id>...] [--changed] [--since <revision>] [--only broken,contradicted,drifted,confirmed,unchecked] [--propose] [--strict] [--limit N] [--cursor <c>] [--json]
                                        hold memories against the code and each other: per memory a verdict, the evidence and a trust score (docs/VERIFY.md)
@@ -203,6 +212,7 @@ const OPTIONS = {
   client: { type: "boolean" },
   global: { type: "boolean", short: "g" },
   "max-chars": { type: "string" },
+  "with-global": { type: "boolean" },
   expires: { type: "string" },
   "expires-days": { type: "string" },
   auto: { type: "boolean" },
@@ -230,6 +240,13 @@ const OPTIONS = {
   today: { type: "boolean" },
   clear: { type: "boolean" },
   yes: { type: "boolean" },
+  undo: { type: "boolean" },
+  agent: { type: "string" },
+  read: { type: "string" },
+  url: { type: "string" },
+  model: { type: "string" },
+  off: { type: "boolean" },
+  on: { type: "boolean" },
   around: { type: "string" },
   days: { type: "string" },
   cursor: { type: "string" },
@@ -343,12 +360,12 @@ export const COMMANDS = [
   "search", "context", "decide", "solved", "seen", "save", "get", "entities", "about", "shown", "misses",
   "synonym", "duplicates", "merge", "pin", "unpin", "pins", "recall", "hook",
   "hooks", "status-line", "confirm", "anchor", "unanchor", "anchors", "forget",
-  "eval", "import", "setup", "passport", "where", "doctor", "brief", "handover", "handoff",
+  "eval", "import", "connect", "setup", "passport", "where", "doctor", "brief", "handover", "handoff",
   "feedback", "lint", "sync-agents", "encrypt", "decrypt", "snapshot",
   "snapshots", "restore", "migrate", "contract", "mcp", "review", "accept",
   "reject", "export", "ui", "audit", "history", "list",
   "link", "unlink", "links", "sync-check", "stats",
-  "timeline", "verify",
+  "meaning", "sessions", "timeline", "verify",
 ];
 
 // One entry of help per command: the exact lines for it in USAGE above.
@@ -358,7 +375,7 @@ export const COMMANDS = [
 // below appears verbatim in USAGE, so the two cannot drift apart.
 export const COMMAND_HELP = {
   search: [
-    "  stashpad search <words...> [--limit N] [--max-chars N] [--all] [filters] [--explain] [--json]",
+    "  stashpad search <words...> [--limit N] [--max-chars N] [--with-global] [--all] [filters] [--explain] [--json]",
     "      filters: --kind decision,preference  --source-type user,agent  --as-of YYYY-MM-DD (what was valid that day)",
     "               --since YYYY-MM-DD  --until YYYY-MM-DD (on valid_from)",
   ],
@@ -402,13 +419,18 @@ export const COMMAND_HELP = {
     "  stashpad eval --dataset <file> [--format longmemeval|locomo|jsonl] [--limit N] [--json]   retrieval recall@k and MRR on a benchmark file you supply (no model, no judge)",
   ],
   import: [
-    "  stashpad import <file> [--format jsonl|text] [--source-ref \"<source>\"]   queue memories from an export",
+    "  stashpad import <file> [--format jsonl|text|mcp-memory] [--source-ref \"<source>\"]   queue memories from an export",
+    "  mcp-memory: https://github.com/modelcontextprotocol/servers/tree/main/src/memory",
     "  stashpad import <backup.json> --restore [--yes] [--json]   put a full backup back as it was (a person only; without --yes it only shows what would happen)",
   ],
   passport: [
     "  stashpad passport make [--out <file>] [--kind decision,fact] [--exclude <id,id>] [--history] [--no-handoff] [--max-chars N] [--yes] [--json]",
     "                                       your approved knowledge in one readable file, for any other AI (without --out it only shows what goes in)",
     "  stashpad passport open <file> [--mine] [--yes] [--json]   bring a passport, or the notes an assistant handed back, into this store; they wait for your review",
+  ],
+  connect: [
+    "  stashpad connect [<app...>] [--yes] [--undo] [--dir <store> | --global] [--json]",
+    "                                       put Stashpad in the settings of the agent apps on this computer (without --yes it only shows the plan)",
   ],
   setup: [
     "  stashpad setup [generic|claude-code|vscode|codex|opencode|agents-md|gemini|cline]   print the settings that connect an agent to Stashpad",
@@ -438,7 +460,7 @@ export const COMMAND_HELP = {
   migrate: ["  stashpad migrate [--dry-run]         bring the store to the current format (snapshot first)"],
   contract: ["  stashpad contract [--json]           show the agent tool contract and its hash"],
   mcp: [
-    "  stashpad mcp                 serve the ten agent tools over stdio (for MCP clients)",
+    "  stashpad mcp                 serve the eleven agent tools over stdio (for MCP clients)",
     "  stashpad mcp --http [--port N]       the same agent tools over HTTP, on this computer only, with a bearer token (docs/HTTP.md)",
   ],
   review: ["  stashpad review [--json | --interactive (-i)]"],
@@ -461,6 +483,14 @@ export const COMMAND_HELP = {
   verify: [
     "  stashpad verify [<id>...] [--changed] [--since <revision>] [--only broken,contradicted,drifted,confirmed,unchecked] [--propose] [--strict] [--limit N] [--cursor <c>] [--json]",
     "                                       hold memories against the code and each other: per memory a verdict, the evidence and a trust score (docs/VERIFY.md)",
+  ],
+  meaning: [
+    "  stashpad meaning [--on [--url <address>] [--model <name>]] [--off] [--json]",
+    "                                       optional: also search by meaning, with an embedding model on this computer (Ollama, LM Studio, llama.cpp)",
+  ],
+  sessions: [
+    "  stashpad sessions <words...> [--agent <app>] [--since YYYY-MM-DD] [--limit N] [--max-chars N] [--json]   what was said in earlier agent sessions in this project",
+    "  stashpad sessions --read <ref> [--max-chars N] [--json]   read around one result; --off and --on switch this lookup for this computer",
   ],
   timeline: ["  stashpad timeline [--around <id|YYYY-MM-DD>] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--days N] [--limit N] [--cursor <c>] [--json]   what happened, newest first: changes, handoffs, replaced memories"],
 };
@@ -605,7 +635,7 @@ async function cmdDecide(io, dir, words, values) {
 }
 
 // What to know before a task, within a budget.
-function cmdContext(io, dir, words, values) {
+async function cmdContext(io, dir, words, values) {
   const task = words.join(" ").trim();
   if (!task) return usageError(io, 'context needs the task, for example: stashpad context "add a retry to the upload" --files src/upload.ts');
   let maxChars = DEFAULT_CONTEXT_CHARS;
@@ -613,9 +643,12 @@ function cmdContext(io, dir, words, values) {
     maxChars = Number(values["max-chars"]);
     if (!isDigitsOnly(values["max-chars"]) || maxChars < MIN_CONTEXT_CHARS || maxChars > MAX_CONTEXT_CHARS) return usageError(io, `--max-chars must be a whole number from ${MIN_CONTEXT_CHARS} to ${MAX_CONTEXT_CHARS}`);
   }
-  const result = taskContext(dir, task, { files: csv(values.files) ?? null, maxChars, cwd: io.cwd });
-  const ids = Object.values(result.sections).flat().map((row) => row.id);
-  if (ids.length > 0) logShown(dir, { event: "cli context", ids, chars: result.chars });
+  const globalDir = values.global ? null : otherStore(dir, globalStore(io.env));
+  const meaning = await meaningOf(dir, task, { globalDir, env: io.env });
+  if (meaning?.problem) io.stderr(`search by meaning did not work (${meaning.problem}); this is what the words found`);
+  const result = taskContext(dir, task, { files: csv(values.files) ?? null, maxChars, cwd: io.cwd, globalDir, meaning });
+  const rows = Object.values(result.sections).flat();
+  if (rows.length > 0) logShownBoth(dir, globalDir, { event: "cli context", rows, chars: result.chars });
   if (values.json) io.stdout(JSON.stringify(defuseValues(result)));
   else io.stdout(fence(result.text));
   return 0;
@@ -644,8 +677,9 @@ async function cmdSeen(io, dir, words, values) {
   if (text.trim() === "") return usageError(io, 'seen needs the error, for example: stashpad seen "EBUSY: resource busy or locked", or: npm test 2>&1 | stashpad seen -');
   const limit = values.limit === undefined ? 3 : Number(values.limit);
   if ((values.limit !== undefined && !isDigitsOnly(values.limit)) || !Number.isInteger(limit) || limit < 1 || limit > 20) return usageError(io, `--limit must be a whole number from 1 to 20, not "${values.limit}".`);
-  const { total, results } = findSolved(dir, text, { limit, cwd: io.cwd });
-  if (results.length > 0) logShown(dir, { event: "cli seen", ids: results.map((r) => r.id), chars: JSON.stringify(results).length });
+  const globalDir = values.global ? null : otherStore(dir, globalStore(io.env));
+  const { total, results } = findSolved(dir, text, { limit, cwd: io.cwd, globalDir });
+  if (results.length > 0) logShownBoth(dir, globalDir, { event: "cli seen", rows: results, chars: JSON.stringify(results).length });
   if (values.json) {
     io.stdout(JSON.stringify(defuseValues({ label: DATA_LABEL, searched: total, results })));
     return 0;
@@ -786,9 +820,12 @@ function cmdReject(io, dir, id, values) {
 function cmdImport(io, dir, file, values) {
   // A full backup goes back as it was, not through the review queue (docs/BACKUP.md).
   if (values.restore) return cmdImportRestore(io, dir, file, values);
-  const format = values.format ?? (file.endsWith(".jsonl") ? "jsonl" : "text");
-  if (!["jsonl", "text"].includes(format)) return usageError(io, `import --format must be jsonl or text, not "${format}".`);
+  if (values.format !== undefined && !["jsonl", "text", "mcp-memory"].includes(values.format)) {
+    return usageError(io, `import --format must be jsonl, text or mcp-memory, not "${values.format}".`);
+  }
   const content = readFileSync(file, "utf8");
+  const format = values.format ?? guessImportFormat(file, content.replace(/^\uFEFF/, ""));
+  if (!values.format && format === "mcp-memory") io.stderr("Detected mcp-memory graph.");
   const { queued, skipped, total, queue_full: queueFull } = importMemories(dir, content, {
     format,
     sourceRef: values["source-ref"] ?? `import: ${file}`,
@@ -1021,7 +1058,7 @@ function cmdList(io, dir, values) {
   return 0;
 }
 
-function cmdSearch(io, dir, query, values) {
+async function cmdSearch(io, dir, query, values) {
   const text = query.join(" ").trim();
   if (text === "") {
     return usageError(io, 'search needs words, for example: stashpad search "database"');
@@ -1041,8 +1078,13 @@ function cmdSearch(io, dir, query, values) {
     }
   }
 
+  const globalDir = values["with-global"] ? otherStore(dir, globalStore(io.env)) : null;
+  const meaning = await meaningOf(dir, text, { globalDir, env: io.env });
+  if (meaning?.problem) io.stderr(`search by meaning did not work (${meaning.problem}); these are the results by words`);
   const { total, results, skipped, omitted, fuzzy } = rankedSearch(dir, text, {
     ...filtersFrom(values),
+    meaning,
+    globalDir,
     cwd: io.cwd,
     limit,
     maxChars,
@@ -1054,7 +1096,7 @@ function cmdSearch(io, dir, query, values) {
 
   // A fuzzy answer is still a miss for the words asked: the log keeps it, so a synonym can fix it.
   if (results.length === 0 || fuzzy) logMiss(dir, text);
-  if (results.length > 0) logShown(dir, { event: "cli search", ids: results.map((r) => r.id), chars: JSON.stringify(results).length });
+  if (results.length > 0) logShownBoth(dir, globalDir, { event: "cli search", rows: results, chars: JSON.stringify(results).length });
   if (values.json) {
     io.stdout(JSON.stringify(defuseValues(results)));
     // The array on stdout stays as it is; what was left out, and the words a fuzzy answer used, go
@@ -1072,7 +1114,7 @@ function cmdSearch(io, dir, query, values) {
     io.stdout(defuse(`No memory holds these words. Close matches (fuzzy), using: ${fuzzy.corrections.map((c) => `${c.used} for ${c.asked}${c.via === "close spelling" ? "" : ` (${c.via})`}`).join(", ")}`));
   }
   for (const row of results) {
-    io.stdout(`${row.score}  ${row.id}  ${row.kind}  ${defuse(row.summary)}`);
+    io.stdout(`${row.score}  ${row.id}${row.store === "global" ? " [global]" : ""}${row.meaning ? " [by meaning]" : ""}  ${row.kind}  ${defuse(row.summary)}`);
     if (row.snippet) io.stdout(`      line: ${defuse(row.snippet)}`);
     // What verify found, when the code or another memory does not bear the memory out.
     if (row.check && row.check.why) io.stdout(defuse(`      check: ${row.check.verdict}, trust ${row.check.trust_score}/100: ${row.check.why}`));
@@ -1504,9 +1546,9 @@ export async function run(argv, givenIo = defaultIo()) {
   try {
     switch (command) {
       case "search":
-        return cmdSearch(io, dir, positionals.slice(1), values);
+        return await cmdSearch(io, dir, positionals.slice(1), values);
       case "context":
-        return cmdContext(io, dir, positionals.slice(1), values);
+        return await cmdContext(io, dir, positionals.slice(1), values);
       case "decide":
         return await cmdDecide(io, dir, positionals.slice(1), values);
       case "solved":
@@ -1698,6 +1740,8 @@ export async function run(argv, givenIo = defaultIo()) {
       case "import":
         if (!id) return usageError(io, "import needs a file, for example: stashpad import notes.jsonl");
         return cmdImport(io, dir, id, values);
+      case "connect":
+        return await cmdConnect(io, positionals.slice(1), values, usageError);
       case "setup":
         return cmdSetup(io, dir, id, values);
       case "passport":
@@ -1731,6 +1775,7 @@ export async function run(argv, givenIo = defaultIo()) {
         return cmdSyncAgents(io, dir, id);
       case "encrypt": {
         const done = encryptStore(dir, io.env);
+        forgetVectors(dir, io.env);
         io.stdout(`${done.resumed ? "Finished encrypting" : "Encrypted"} the store (${done.files} files sealed, snapshots included).`);
         io.stdout("Keep the passphrase safe. Without it nobody can read these memories, not even you.");
         return 0;
@@ -1760,7 +1805,7 @@ export async function run(argv, givenIo = defaultIo()) {
           io.stderr(`warning: the store (${dir}) is inside the Stashpad install folder. An update may replace it. Set STASHPAD_DIR to a folder outside it.`);
         }
         if (values.http) return await cmdMcpHttp(io, dir, values, usageError);
-        await serveMcp({ dir, input: process.stdin, output: process.stdout });
+        await serveMcp({ dir, input: process.stdin, output: process.stdout, globalDir: values.global ? null : globalStore(io.env) });
         return 0;
       case "review":
         if (values.interactive) {
@@ -1794,6 +1839,10 @@ export async function run(argv, givenIo = defaultIo()) {
         return cmdSyncCheck(io, dir, values, usageError);
       case "stats":
         return cmdStats(io, dir, values);
+      case "meaning":
+        return await cmdMeaning(io, dir, values, usageError);
+      case "sessions":
+        return cmdSessions(io, dir, positionals.slice(1), values, usageError);
       case "timeline":
         return cmdTimeline(io, dir, values);
       case "verify":

@@ -1,5 +1,5 @@
 // The agent tools over HTTP, for clients that cannot start a program: "stashpad mcp --http".
-// It is the same server as the stdio one (every message goes through handleMessage); only the
+// It is the same server as the stdio one (every message goes through answerMessage); only the
 // transport differs. MCP streamable HTTP, the plain part of it: one endpoint, POST /mcp, one JSON-RPC
 // message (or a batch) in, one JSON answer out. No event stream: the server never sends a message on
 // its own, so GET /mcp answers 405, which the protocol allows.
@@ -16,7 +16,8 @@
 import { randomBytes, timingSafeEqual, createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { StoreError } from "./errors.mjs";
-import { PROTOCOL_VERSIONS, handleMessage } from "./mcp.mjs";
+import { answerMessage } from "./mcp.mjs";
+import { MODERN_VERSIONS, PROTOCOL_VERSIONS, headerProblem, isModern, modernProblem, unsupported } from "./mcp-protocol.mjs";
 import { dropRestOfBody, hostAllowed, originAllowed } from "./ui.mjs";
 
 export const MCP_HTTP_PORT = 4318;
@@ -104,15 +105,36 @@ async function handle(req, res, ctx) {
   // from its MCP-Protocol-Version header, as the HTTP transport asks. Without a known version the
   // answers are the plain ones: no outputSchema and no structuredContent.
   const asked = req.headers["mcp-protocol-version"];
-  const context = { dir: ctx.dir, ...(PROTOCOL_VERSIONS.includes(asked) ? { protocolVersion: asked } : {}) };
+  if (isModern(message)) return sendModern(req, res, message, ctx);
+  if (typeof asked === "string" && /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked > PROTOCOL_VERSIONS[0]) {
+    // The header of a modern client on a request without the _meta that goes with it.
+    const error = MODERN_VERSIONS.includes(asked) ? { code: -32602, message: "params._meta with the protocol version and the client capabilities is missing." } : unsupported(asked);
+    return send(res, 400, { jsonrpc: "2.0", id: message?.id ?? null, error });
+  }
+  const context = { dir: ctx.dir, globalDir: ctx.globalDir, ...(PROTOCOL_VERSIONS.includes(asked) ? { protocolVersion: asked } : {}) };
   if (Array.isArray(message)) {
     if (message.length === 0 || message.length > MAX_BATCH) return send(res, 400, rpcError(-32600, `a batch holds 1 to ${MAX_BATCH} messages`));
-    const replies = message.map((m) => handleMessage(m, context)).filter((r) => r !== null);
+    if (message.some(isModern)) return send(res, 400, rpcError(-32600, "send one request at a time; MCP 2026-07-28 has no batches"));
+    const replies = [];
+    for (const m of message) {
+      const one = await answerMessage(m, context);
+      if (one !== null) replies.push(one);
+    }
     return replies.length === 0 ? send(res, 202, null) : send(res, 200, replies);
   }
-  const reply = handleMessage(message, context);
+  const reply = await answerMessage(message, context);
   // A notification has no answer: 202 Accepted with no body.
   return reply === null ? send(res, 202, null) : send(res, 200, reply);
+}
+
+// One modern request (MCP 2026-07-28): its headers must say the same as its body, and the status of
+// the answer says what kind of problem there is.
+async function sendModern(req, res, message, ctx) {
+  const problem = headerProblem(req.headers, message) ?? modernProblem(message);
+  if (problem) return send(res, 400, { jsonrpc: "2.0", id: message.id ?? null, error: problem });
+  const reply = await answerMessage(message, { dir: ctx.dir, globalDir: ctx.globalDir });
+  if (reply === null) return send(res, 202, null);
+  return send(res, reply.error?.code === -32601 ? 404 : 200, reply);
 }
 
 // The token for this run: from the environment when it is long enough, else a new random one.
@@ -126,9 +148,9 @@ export function mcpToken(env = process.env) {
 }
 
 // Starts the server on 127.0.0.1. Port 0 picks any free port (used by the tests).
-export function startMcpHttp({ dir, port = MCP_HTTP_PORT, env = process.env }) {
+export function startMcpHttp({ dir, port = MCP_HTTP_PORT, env = process.env, globalDir = null }) {
   const { token, from } = mcpToken(env);
-  const ctx = { dir, token, port: () => server.address().port };
+  const ctx = { dir, globalDir, token, port: () => server.address().port };
   const server = createServer((req, res) => {
     handle(req, res, ctx).catch(() => {
       if (!res.headersSent) send(res, 500, rpcError(-32603, "unexpected problem; check the terminal"));

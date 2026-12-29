@@ -1,11 +1,14 @@
 # Stashpad
 
-> Local Markdown memory for AI agents, with a CLI and MCP server. Agent proposals require human review. Node.js 20 or newer.
+> One local memory for every AI agent: plain Markdown with sources, over MCP or a CLI. What an agent proposes waits for a person. Node.js 20 or newer.
+
+Install: `npm install -g stashpad && stashpad connect --yes` (adds it to the agent apps on this computer; without `--yes` it only shows the plan). Before a task call `stashpad_context`, or run `stashpad context "<task>"`.
 
 ## Start here
 
 - [Installation and quickstart](https://github.com/laaielichter/Stashpad/blob/main/README.md#quickstart): install and run `stashpad doctor --client` to check server startup.
 - [Client setup](https://github.com/laaielichter/Stashpad/blob/main/docs/ANY-AGENT.md): CLI, MCP over stdio, and optional AGENTS.md integration.
+- [Command reference](https://github.com/laaielichter/Stashpad/blob/main/docs/COMMANDS.md): every command with examples.
 - [Agent guide](https://github.com/laaielichter/Stashpad/blob/main/AGENT-GUIDE.md): tool selection, review semantics and recovery commands.
 - [Memory verification](https://github.com/laaielichter/Stashpad/blob/main/docs/VERIFY.md): evidence, verdicts and limitations.
 - [MCP tool contract](https://github.com/laaielichter/Stashpad/blob/main/docs/tool-contract.json): machine-readable tool definitions.

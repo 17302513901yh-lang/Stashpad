@@ -9,7 +9,7 @@ and a person decides what is kept. Read this once, then use the table below.
 |---|---|---|
 | know what matters before you start on a task | `stashpad_context` with `task` (and `files`) | one block within a budget: the person's rules, what is known about the files, decisions, solved problems, what no longer holds |
 | everything about one thing (name, tool, file) | `stashpad_about` | memories that mention it, and related things |
-| find earlier facts | `stashpad_search` | ranked, current memories with ids and the matching line; optional `kind`, `as_of` (what was valid on a date), `max_chars`, `explain`, `cursor`; `fuzzy: true` marks a guess on close words |
+| find earlier facts | `stashpad_search` | ranked, current memories with ids and the matching line; optional `kind`, `as_of` (what was valid on a date), `max_chars`, `explain`, `cursor`; `fuzzy: true` marks a guess on close words, `meaning: true` one that shares no word with your query (only when the person switched search by meaning on) |
 | read one memory, or several | `stashpad_get` | text, source, dates, trust; `ids` reads up to 20 in one call |
 | see what is new | `stashpad_recent` | current memories, newest first; `cursor` for the next page |
 | keep a new fact | `stashpad_save` | queued for a person to accept; name the files it is about in `files` |
@@ -21,11 +21,17 @@ and a person decides what is kept. Read this once, then use the table below.
 | leave a note for the next session | `stashpad_handoff` action `leave` | read once; a person's notes go first |
 | say a memory helped, is stale or is wrong | `stashpad_feedback` | wrong also asks for it to end |
 | know whether a memory still holds | `check` on every `stashpad_search` result and `stashpad_get`; `stashpad_get {id, verify: true}`; `stashpad_recent {verify: true}` | a verdict (`confirmed`, `drifted`, `broken`, `contradicted`, `unchecked`), a trust score 0-100 and the evidence, from the code as it is now |
+| find what was said in an earlier session, also in another agent app | `stashpad_sessions` with `query`, then `ref` | messages of this project's sessions; nobody checked them, so check before you rely on one and propose what is worth keeping |
 | see what happened and when | `stashpad_timeline` | changes, handoffs and replaced memories, newest first; `around` a memory id or a date |
 
+A person can also keep a **global store**: what is true in every project, such as their language or commit style. The read
+tools search it together with the project, as one ranked list. Such a memory carries `store: "global"` and has no `check`,
+because it is not about this project's code. You only read it: a save goes to the project, and to change a global memory you
+tell the person.
+
 If your client does not run MCP, use the CLI. The commands are:
-`context`, `search`, `seen`, `get`, `save`, `decide`, `solved`, `forget`, `history`, `review`, `accept`, `reject`, `audit`, `verify`.
-`eval` checks the tool itself. `import` is for a person: it queues an export for review.
+`context`, `search`, `sessions`, `seen`, `get`, `save`, `decide`, `solved`, `forget`, `history`, `review`, `accept`, `reject`, `audit`, `verify`.
+`eval` checks the tool itself. `import` is for a person: it queues an export for review. The `mcp-memory` format groups observations and outgoing relations into one proposal per entity.
 Add `--json` for machine-readable output. Commands that change the store print exactly one JSON object on stdout (warnings stay on stderr); the keys are:
 
 | command | object |

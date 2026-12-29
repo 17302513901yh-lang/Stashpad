@@ -42,13 +42,13 @@ test("notifications get no reply and unknown requests get an error", () => {
   assert.equal(reply.id, 7);
 });
 
-test("exactly ten tools, with the names the plan defines", () => {
+test("exactly eleven tools, with the names the plan defines", () => {
   const reply = handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/list" }, { dir: fresh() });
   assert.deepEqual(
     reply.result.tools.map((t) => t.name),
-    ["stashpad_search", "stashpad_context", "stashpad_get", "stashpad_recent", "stashpad_save", "stashpad_about", "stashpad_forget", "stashpad_handoff", "stashpad_feedback", "stashpad_timeline"],
+    ["stashpad_search", "stashpad_context", "stashpad_get", "stashpad_recent", "stashpad_save", "stashpad_about", "stashpad_forget", "stashpad_handoff", "stashpad_feedback", "stashpad_timeline", "stashpad_sessions"],
   );
-  assert.equal(TOOLS.length, 10);
+  assert.equal(TOOLS.length, 11);
 });
 
 test("search returns data-labelled results", () => {

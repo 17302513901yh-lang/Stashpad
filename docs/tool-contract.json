@@ -126,7 +126,19 @@
         "since",
         "until"
       ]
+    },
+    {
+      "name": "stashpad_sessions",
+      "required": [],
+      "arguments": [
+        "agent",
+        "limit",
+        "max_chars",
+        "query",
+        "ref",
+        "since"
+      ]
     }
   ],
-  "hash": "010002278aaa8e4ef4c18eefc7e039c2ed8a433bab569db44e56555388ba38a6"
+  "hash": "fd7df1bddbc390ad82cd2f7f1292fcc344f5aa49f44a533ba048c1e3c04ff5d3"
 }

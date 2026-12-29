@@ -11,6 +11,7 @@ import { searchEntries, summarizeEntry, todayIso } from "./store.mjs";
 import { usePrior } from "./prior.mjs";
 import { fuzzyRank } from "./fuzzy.mjs";
 import { isFunctionTerm } from "./search.mjs";
+import { blendMeaning } from "./meaning.mjs";
 import { bestLine, fitBudget } from "./snippet.mjs";
 import { VERIFY_FACTORS, shortCheck, verifier } from "./verify.mjs";
 
@@ -25,7 +26,10 @@ const KIND = { synonym: "synonym", "close spelling": "close", "part of the word"
 // options: limit, offset, explain, maxChars, fuzzy (default true), plus the filters of store.mjs
 // (kinds, sourceTypes, asOf, since, until, includeEnded); verify: false leaves the verdicts out
 // (a search in the past, with asOf or includeEnded, never has them); cwd, moves and history go to
-// verify.mjs.
+// verify.mjs. globalDir: also search the global store, as one list; every result then says which store
+// it is from. A global memory is not held against this project's code: it is not about it.
+// meaning: what meaningOf (meaning.mjs) found for this query; those memories join the ranking, and one
+// that shares no word with the query is marked meaning: true.
 // Returns { total, results, skipped, matched, more, omitted, fuzzy }:
 //   matched  how many memories matched in all        more     true when results remain after this page
 //   omitted  results left out by maxChars            fuzzy    null, or { corrections } when the fallback answered
@@ -43,9 +47,12 @@ export function rankedSearch(dir, query, options = {}) {
       fallback = { corrections: guess.corrections };
     }
   }
+  if (options.meaning?.near) ranked = blendMeaning(ranked, options.meaning.near, byId, query);
+  const isGlobal = (id) => found.globalIds.has(id);
   const prior = usePrior(dir, { today });
+  const widePrior = found.globalIds.size > 0 ? usePrior(options.globalDir, { today }) : null;
   const scored = ranked.map((hit) => {
-    const use = prior(byId.get(hit.id));
+    const use = (isGlobal(hit.id) ? widePrior : prior)(byId.get(hit.id));
     return { hit, use, score: hit.score * use.factor, check: null };
   });
   scored.sort((a, b) => b.score - a.score || a.hit.id.localeCompare(b.hit.id));
@@ -59,6 +66,7 @@ export function rankedSearch(dir, query, options = {}) {
       round = null;
     }
     for (const row of round ? scored.slice(0, MAX_VERIFIED) : []) {
+      if (isGlobal(row.hit.id)) continue;
       try {
         row.check = round.verify(byId.get(row.hit.id));
       } catch {
@@ -93,13 +101,14 @@ export function rankedSearch(dir, query, options = {}) {
     const line = bestLine(entry.body, new Map(hit.terms.map((t) => [t.term, t.weight * Math.max(t.rarity, 0.05)])));
     return {
       ...summarizeEntry(entry),
+      ...(options.globalDir ? { store: isGlobal(hit.id) ? "global" : "project" } : {}),
       score: round(score),
       // The summary is the first line; the snippet is only sent when another line matches better
       // (or the first line is long and was cut around the match).
       ...(line.snippet !== summarizeEntry(entry).summary ? { snippet: line.snippet } : {}),
       snippet_terms: line.terms,
       // A guess: no word asked for, and no synonym of one, is in it.
-      ...(fallback || hit.terms.every((t) => (t.exact ? isFunctionTerm(t.term) : t.note === "close spelling")) ? { fuzzy: true } : {}),
+      ...(hit.meaning !== undefined && hit.terms.length === 0 ? { meaning: true } : fallback || hit.terms.every((t) => (t.exact ? isFunctionTerm(t.term) : t.note === "close spelling")) ? { fuzzy: true } : {}),
       ...(check ? { check: shortCheck(check) } : {}),
       ...(explain
         ? {
@@ -107,6 +116,7 @@ export function rankedSearch(dir, query, options = {}) {
           source_type: entry.meta.source_type,
           terms: hit.terms.map((t) => ({ term: t.term, kind: fallback ? "fuzzy" : t.exact ? "exact" : KIND[t.note], weight: t.weight, rarity: round(t.rarity), score: round(t.score) })),
           word_score: round(hit.score),
+          ...(hit.meaning === undefined ? {} : { meaning_share: round(hit.meaning) }),
           prior: { factor: use.factor, reasons: use.reasons },
           ...(check ? { verified: { factor: use.pinned ? 1 : VERIFY_FACTORS[check.verdict], trust_reasons: check.trust_reasons, evidence: check.evidence.slice(0, 5) } } : {}),
         }
