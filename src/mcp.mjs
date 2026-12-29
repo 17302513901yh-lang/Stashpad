@@ -2,7 +2,6 @@
 // Agents get the following tools. Anything an agent writes waits for a person to accept it.
 import { DATA_LABEL, MAX_TEXT_CHARS, defuseValues, findInstructionLikeText } from "./security.mjs";
 import { parseMemory } from "./memory-format.mjs";
-import { VERSION } from "./version.mjs";
 import { aboutEntity } from "./entities.mjs";
 import { logMiss } from "./misses.mjs";
 import {
@@ -27,11 +26,9 @@ import { timeline } from "./timeline.mjs";
 import { decodeCursor, encodeCursor } from "./paging.mjs";
 import { checkOne, shortCheck, verificationDigest, verifier } from "./verify.mjs";
 import { CAPABILITIES, EXTRA_METHODS, OUTPUT_SCHEMAS, extraMethod, supportsStructured } from "./mcp-extras.mjs";
+import { INSTRUCTIONS, PROTOCOL_VERSIONS, SERVER_INFO, claimedVersion, discoverResult, isModern, modernProblem, modernReply } from "./mcp-protocol.mjs";
 
-// Protocol versions this server speaks, newest first. A client that asks for one of them gets it;
-// any other request is answered with the newest, and the client decides whether it can go on.
-export const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
-const SERVER_INFO = { name: "stashpad", version: VERSION };
+export { PROTOCOL_VERSIONS };
 const KINDS = ["fact", "preference", "decision", "task"];
 
 export const TOOLS = [
@@ -222,10 +219,11 @@ function textResult(text, isError = false) {
 
 // Every string an agent gets back is defused: a stored "</system-reminder>" cannot pass for harness text.
 // The same value goes out as text and as structuredContent; handleMessage drops the second for a
-// client on a protocol version that does not know it.
+// client on a protocol version that does not know it. The text has no indentation: an agent pays for
+// every space of it, and reads it as well without.
 function jsonResult(value) {
   const safe = defuseValues(value);
-  return { ...textResult(JSON.stringify(safe, null, 2)), structuredContent: safe };
+  return { ...textResult(JSON.stringify(safe)), structuredContent: safe };
 }
 
 // A whole number an agent gave, or null when it gave none. Out of range is an error it can act on.
@@ -487,7 +485,20 @@ function callTool(name, args, dir) {
 // Handles one JSON-RPC message. Returns the reply, or null for notifications.
 // context is { dir } and is kept for the whole connection: initialize writes the protocol version
 // it answered with into it (context.protocolVersion), and the tool answers follow that version.
+// A modern request (mcp-protocol.mjs) brings its own version, so it leaves the context alone and both
+// kinds can use one connection.
 export function handleMessage(message, context) {
+  if (!isModern(message)) return answer(message, context);
+  const { id, method } = message;
+  if (id === undefined) return null;
+  const problem = modernProblem(message);
+  if (problem) return { jsonrpc: "2.0", id: typeof id === "string" || typeof id === "number" ? id : null, error: problem };
+  // Gone from the protocol: a modern client that calls one is told so.
+  if (method === "initialize" || method === "ping") return { jsonrpc: "2.0", id, error: { code: -32601, message: `method not found: ${method}` } };
+  return modernReply(answer(message, { ...context, protocolVersion: claimedVersion(message) }), method);
+}
+
+function answer(message, context) {
   const { dir } = context;
   if (typeof message !== "object" || message === null || Array.isArray(message)) {
     return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request: expected a JSON object" } };
@@ -510,10 +521,14 @@ export function handleMessage(message, context) {
         protocolVersion: PROTOCOL_VERSIONS.includes(params?.protocolVersion) ? params.protocolVersion : PROTOCOL_VERSIONS[0],
         capabilities: CAPABILITIES,
         serverInfo: SERVER_INFO,
+        instructions: INSTRUCTIONS,
       };
       context.protocolVersion = result.protocolVersion;
       return reply(result);
     }
+    // A client that speaks both generations asks this first, to find out which one this server speaks.
+    case "server/discover":
+      return reply(discoverResult(CAPABILITIES));
     case "ping":
       return reply({});
     case "tools/list":

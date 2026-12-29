@@ -9,6 +9,15 @@ Stashpad does not depend on one model or one company. There are three ways in; u
 An AI that has none of the three, such as a chat in a browser, can read a **memory passport**: one Markdown file with the
 approved knowledge, which it can also add to. See [PASSPORT.md](PASSPORT.md).
 
+## Which MCP versions
+
+All of them. The server speaks 2026-07-28, where every request stands on its own and a client never says `initialize`,
+and the four versions before it (2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05), on the same connection. A client that
+speaks both finds out with `server/discover`. Tested with the official TypeScript SDK, versions 1.32 and 2.6.
+
+Every client also gets a few lines of `instructions`: when an agent should look something up, propose a memory or leave a
+handoff. An agent without the skill or the hooks then still knows what the memory is for.
+
 ## More than tools over MCP
 
 For clients that have no hooks, the same server also offers the brief and recall the MCP way:

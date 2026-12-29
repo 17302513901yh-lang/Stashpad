@@ -29,12 +29,21 @@ start the server: `STASHPAD_MCP_TOKEN` (at least 24 characters, no spaces). Do n
 
 ## What it speaks
 
-MCP streamable HTTP, the plain part: `POST /mcp` with one JSON-RPC message (or a batch of up to 50) and
-`Content-Type: application/json`; the answer is one JSON body. A notification gets `202 Accepted` with no body.
-There is no event stream, because this server never sends a message on its own: `GET /mcp` answers `405`, which the
-protocol allows. There are no sessions to open or close. Because each request stands alone, send the version you
-negotiated in the `MCP-Protocol-Version` header: with `2025-06-18` the tools answer with `structuredContent` and
-list their `outputSchema`; without the header the answers are the plain text ones.
+MCP streamable HTTP, the plain part: `POST /mcp` with one JSON-RPC message and `Content-Type: application/json`; the
+answer is one JSON body. A notification gets `202 Accepted` with no body. There is no event stream, because this
+server never sends a message on its own: `GET /mcp` answers `405`, which the protocol allows. There are no sessions to
+open or close.
+
+Both generations of MCP work on the same address:
+
+- **2026-07-28.** Every request names its version and the client's capabilities in `params._meta`, and repeats the
+  version, the method and the name of the tool in the headers `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name`.
+  Headers that do not say the same as the body get `400` with error `-32020`, a version this server does not have gets
+  `400` with `-32022` and the versions it does have, and an unknown method gets `404`.
+- **2025-11-25 and earlier.** `initialize` works as before, and a batch of up to 50 messages is still taken. Because each
+  request stands alone, send the version you negotiated in the `MCP-Protocol-Version` header: from `2025-06-18` on the
+  tools answer with `structuredContent` and list their `outputSchema`; without the header the answers are the plain
+  text ones.
 
 ## Security model
 

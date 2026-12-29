@@ -120,7 +120,8 @@ test("HTTP: structured answers follow the MCP-Protocol-Version header, since a r
     const older = await post(server, call("stashpad_recent"), { "MCP-Protocol-Version": "2024-11-05" });
     assert.equal(older.json.result.structuredContent, undefined);
     const unknown = await post(server, call("stashpad_recent"), { "MCP-Protocol-Version": "2099-01-01" });
-    assert.equal(unknown.json.result.structuredContent, undefined);
+    assert.equal(unknown.status, 400, "a version nobody knows is refused, with the ones that work");
+    assert.deepEqual(unknown.json.error, { code: -32022, message: "Unsupported protocol version", data: { supported: ["2026-07-28"], requested: "2099-01-01" } });
 
     // One batch is one exchange: initialize in it sets the version for the calls after it.
     const batch = await post(server, [rpc("initialize", { protocolVersion: "2025-06-18" }, 1), call("stashpad_recent", {}, 2)]);
