@@ -57,6 +57,9 @@ const SECRET_PATTERNS = [
   { name: "Supabase access token", pattern: /\bsbp_(?:oauth_)?[a-f0-9]{40}\b/ },
   // Databricks tokens may end in a rotation digit ("-2"); a longer suffix is a look-alike, not a token.
   { name: "Databricks token", pattern: /\bdapi[a-f0-9]{32}(?:-\d)?(?![A-Za-z0-9-])/ },
+  { name: "HashiCorp Vault token", pattern: /\bhvs\.[A-Za-z0-9_-]{24,}\b/ },
+  { name: "Terraform API token", pattern: /\b[A-Za-z0-9]{14}\.atlasv1\.[A-Za-z0-9_-]{60,}\b/ },
+  { name: "Doppler personal token", pattern: /\bdp\.pt\.[A-Za-z0-9]{40,}\b/ },
   { name: "SendGrid API key", pattern: /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/ },
   { name: "AWS access key", pattern: /\bAKIA[0-9A-Z]{16}\b/ },
   { name: "AWS temporary access key", pattern: /\bASIA[0-9A-Z]{16}\b/ },
