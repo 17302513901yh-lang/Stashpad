@@ -52,6 +52,11 @@ const SECRET_PATTERNS = [
   { name: "npm token", pattern: /\bnpm_[A-Za-z0-9]{36}\b/ },
   { name: "Hugging Face token", pattern: /\bhf_[A-Za-z0-9]{30,}/ },
   { name: "age secret key", pattern: /\bAGE-SECRET-KEY-1[0-9A-Z]{58}\b/ },
+  { name: "DigitalOcean token", pattern: /\bdop_v1_[a-f0-9]{64}\b/ },
+  { name: "Netlify token", pattern: /\bnfp_[A-Za-z0-9_]{36}\b/ },
+  { name: "Supabase access token", pattern: /\bsbp_(?:oauth_)?[a-f0-9]{40}\b/ },
+  // Databricks tokens may end in a rotation digit ("-2"); a longer suffix is a look-alike, not a token.
+  { name: "Databricks token", pattern: /\bdapi[a-f0-9]{32}(?:-\d)?(?![A-Za-z0-9-])/ },
   { name: "SendGrid API key", pattern: /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/ },
   { name: "AWS access key", pattern: /\bAKIA[0-9A-Z]{16}\b/ },
   { name: "AWS temporary access key", pattern: /\bASIA[0-9A-Z]{16}\b/ },
