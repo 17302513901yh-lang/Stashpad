@@ -15,7 +15,7 @@ An agent forgets. It forgets after compaction, in the next session, and when you
 
 **New in 0.9.0: one memory for every agent on your computer.** `stashpad connect` puts it in the agent apps you have, `stashpad sessions` finds what was said in another app, your global rules reach every client, and search can also compare meaning with a model on your own computer. See the [changelog](CHANGELOG.md).
 
-Quick start in other languages: [Bahasa Indonesia](docs/README.id.md) · [简体中文](docs/README.zh-CN.md) · [Español](docs/README.es.md) · [Deutsch](docs/README.de.md) · [Türkçe](docs/README.tr.md) · [Français](docs/README.fr.md) · [Čeština](docs/README.cs.md).
+Quick start in other languages: [Bahasa Indonesia](docs/README.id.md) · [简体中文](docs/README.zh-CN.md) · [Español](docs/README.es.md) · [Deutsch](docs/README.de.md) · [Türkçe](docs/README.tr.md) · [Français](docs/README.fr.md) · [Čeština](docs/README.cs.md) · [Português](docs/README.pt-BR.md).
 
 ## Quickstart
 
