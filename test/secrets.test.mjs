@@ -75,6 +75,10 @@ test("Vault, Terraform and Doppler tokens are refused in a sentence and masked i
     assert.equal(masked.count, 1, name);
     assert.deepEqual(findSecrets(masked.text), [], name);
   }
+  // A token may end in "-": nothing of it may stay behind.
+  for (const sample of [fake("hvs.", "Ab12Cd34Ef56Gh78Ij90KlM", "-"), fake("Ab12Cd34Ef56Gh", ".atlasv1.", "Ab12Cd34Ef".repeat(6), "-")]) {
+    assert.equal(redactSecrets(`Deploy using ${sample} today`).text, "Deploy using [REDACTED] today");
+  }
   for (const near of [
     fake("hvs.", "shortToken123"),
     fake("myhvs.", "Ab12Cd34Ef56Gh78Ij90KlMn"),

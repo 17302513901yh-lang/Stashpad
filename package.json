@@ -1,6 +1,6 @@
 {
   "name": "stashpad",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "description": "One local memory for every AI agent: plain Markdown with sources, a review queue and checks against your code. MCP server and CLI for Claude Code, Codex, Cursor, Gemini CLI and more. No dependencies.",
   "license": "MIT",
   "author": "laaielichter",
