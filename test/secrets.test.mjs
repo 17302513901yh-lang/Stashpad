@@ -160,3 +160,38 @@ test("the automatic handoff masks a secret and keeps the request", () => {
   assert.equal(r.count, 2);
   assert.deepEqual(findSecrets(r.text), [], "a masked text passes the check");
 });
+
+test("cloud tokens from DigitalOcean, Netlify, Supabase and Databricks are refused and masked", () => {
+  const hex = "0123456789abcdef";
+  const samples = {
+    "DigitalOcean token": fake("dop_v1_", hex.repeat(4)),
+    "Netlify token": fake("nfp_", AZ, "0123456789"),
+    "Supabase access token": fake("sbp_", hex.repeat(2), "01234567"),
+    "Databricks token": fake("dapi", hex.repeat(2)),
+  };
+  for (const [name, sample] of Object.entries(samples)) {
+    assert.ok(findSecrets(`note: ${sample} here`).includes(name), `${name}: ${findSecrets(sample)}`);
+    const masked = redactSecrets(`Call it with ${sample} today`);
+    assert.equal(masked.text, "Call it with [REDACTED] today", name);
+    assert.equal(masked.count, 1, name);
+    assert.deepEqual(findSecrets(masked.text), [], name);
+  }
+  assert.ok(findSecrets(fake("sbp_oauth_", hex.repeat(2), "01234567")).includes("Supabase access token"));
+  assert.ok(findSecrets(fake("dapi", hex.repeat(2), "-2")).includes("Databricks token"));
+  for (const near of [
+    fake("dop_v1_", hex.repeat(4).slice(0, 63)),
+    fake("dop_v1_", hex.repeat(4), "0"),
+    fake("dop_v1_", "0123456789ABCDEF".repeat(4)),
+    fake("nfp_", AZ, "012345678"),
+    fake("nfp_", AZ, "01234567890"),
+    fake("nfp_", AZ, "01234567", "-", "89"),
+    fake("sbp_", hex.repeat(2), "0123456"),
+    fake("sbp_", "0123456789ABCDEF".repeat(2), "01234567"),
+    fake("sbp_oauth_", hex.repeat(2), "0123456"),
+    fake("dapi", hex.repeat(2).slice(0, 31)),
+    fake("dapi", "0123456789ABCDEF".repeat(2)),
+    fake("dapi", hex.repeat(2), "-22"),
+  ]) {
+    assert.deepEqual(findSecrets(`note: ${near} here`), [], near);
+  }
+});
