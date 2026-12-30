@@ -35,6 +35,33 @@ test("more provider key shapes are refused", () => {
   assert.ok(findSecrets("start it with --password=" + "Sup3rSecret").length > 0);
 });
 
+test("temporary AWS keys, Google client secrets and age keys are refused in a sentence and masked in a handoff", () => {
+  // Made-up values built from parts; the lengths follow the published formats (ASIA + 16, GOCSPX- + 28, age bech32 + 58).
+  const samples = {
+    "AWS temporary access key": fake("ASIA", "ABCDEFGHIJKLMNOP"),
+    "Google OAuth client secret": fake("GOCSPX-", "Ab3dE6gH9jK2mN5pQ8sT1vW4xZ7c"),
+    "age secret key": fake("AGE-SECRET-KEY-1", "QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L".repeat(2).slice(0, 58)),
+  };
+  for (const [name, sample] of Object.entries(samples)) {
+    assert.ok(findSecrets(`note: ${sample} here`).includes(name), `${name}: ${findSecrets(sample)}`);
+    const masked = redactSecrets(`Call it with ${sample} today`);
+    assert.equal(masked.text, "Call it with [REDACTED] today", name);
+    assert.equal(masked.count, 1, name);
+    assert.deepEqual(findSecrets(masked.text), [], name);
+  }
+  for (const near of [
+    fake("ASIA", "abcdefghijklmnop"),                       // real keys use capital letters only
+    fake("ASIA", "ABCDEFGHIJKLMNO"),                        // one character short
+    "AsiaABCDEFGHIJKLMNOP",                                 // a word, not a key
+    fake("GOCSPX-", "shortValue12345"),                     // too short to be a client secret
+    fake("gocspx-", "Ab3dE6gH9jK2mN5pQ8sT1vW4xZ7c"),         // lowercase prefix
+    fake("AGE-SECRET-KEY-1", "QPZRY9X8GF2TVDW0S3JN"),       // an age-looking id that is too short
+    fake("age-secret-key-1", "QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L".repeat(2).slice(0, 58)),
+  ]) {
+    assert.deepEqual(findSecrets(`note: ${near} here`), [], near);
+  }
+});
+
 test("ordinary text about passwords, ports and placeholders is not flagged", () => {
   for (const plain of [
     "The password is required on the sign-up form.",
