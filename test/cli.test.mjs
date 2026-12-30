@@ -295,23 +295,18 @@ test("every help-table line appears verbatim in the full help (#77)", async () =
   }
 });
 
-test("the command reference covers its documented command groups (#49)", async () => {
+test("every command in the help has an entry in the command reference (#49)", async () => {
   const { COMMAND_HELP } = await import("../src/cli.mjs");
   const reference = readFileSync(join(root, "docs", "COMMANDS.md"), "utf8");
   const names = new Set([...reference.matchAll(/^### `([a-z-]+)`$/gm)].map((match) => match[1]));
-  const expected = [
-    "get", "history", "list", "search", "entities", "about", "misses", "duplicates", "recall",
-    "review", "accept", "reject", "forget", "audit",
-    "snapshot", "snapshots", "restore", "migrate",
-    "merge", "import", "export", "encrypt", "decrypt", "contract",
-    "setup", "where", "doctor", "brief", "shown", "synonym", "lint", "feedback",
-    "hook", "hooks", "eval", "mcp", "ui",
-  ];
-  for (const name of expected) {
-    assert.ok(names.has(name), `${name}: missing heading in docs/COMMANDS.md`);
+  for (const name of Object.keys(COMMAND_HELP)) {
+    assert.ok(names.has(name), `${name}: no entry in docs/COMMANDS.md`);
   }
   for (const name of names) {
-    assert.ok(Object.hasOwn(COMMAND_HELP, name), `${name}: missing CLI help entry`);
+    assert.ok(
+      Object.hasOwn(COMMAND_HELP, name),
+      `${name}: entry in docs/COMMANDS.md for a command that is not in the help`,
+    );
   }
 });
 
