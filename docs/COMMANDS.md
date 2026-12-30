@@ -1,9 +1,10 @@
 # Command reference
 
 This page covers setting up an agent and checking store health, saving and
-changing memories, finding and inspecting them, reviewing proposals, handing
-notes between sessions, and working with snapshots and store formats. Run `stashpad --help` for all commands or
-`stashpad help <command>` for its flags.
+changing memories, linking them to each other, finding and inspecting them,
+reviewing proposals, checking memories against the code, handing notes between
+sessions, and working with snapshots and store formats. Run `stashpad --help`
+for all commands or `stashpad help <command>` for its flags.
 
 ## Try the examples
 
@@ -248,6 +249,63 @@ Stashpad memories that match this request:
 
 See also [search](#search) and [prompt hooks](HOOKS.md).
 
+### `stats`
+
+A digest of the store: memories current and ended, the counts by kind, source
+and age, the review queue, memories not confirmed for a while, what agents were
+shown, pins, anchors, links, open handoffs, snapshots and the size on disk.
+Read-only; a person or an agent can run it. `--json` prints the same numbers as
+JSON, and `--global` reports on the global store instead.
+
+```sh
+stashpad stats
+```
+
+```text
+Store: <store>
+Memories: 2 current, 1 ended  (written 2026-12-30 to 2026-12-30)
+By kind: decision 2
+By source: user 2
+By age: within 7 days 2
+Review queue: 0 of 200 waiting, 0 rejected
+Not confirmed for 180+ days: 0
+Shown to agents: nothing logged yet.
+Pins 0, anchored to files 0, links 0 stored + 0 in text, open handoffs 0, snapshots 1
+On disk: memory files 774 B, whole store 1.3 KB, snapshots 447 B (9 files)
+```
+
+The dates, sizes and file counts come from your own store. See also
+[lint](#lint) for the memories worth a look and [doctor](#doctor) for the health
+checks.
+
+### `timeline`
+
+What happened in the store, newest first: memories saved, accepted and ended,
+replacement chains, handoffs left and taken, snapshots, restores and
+migrations. Each line has a time, the change, the ids and a one-line summary,
+never a whole memory. Read-only; a person or an agent can run it.
+
+`--around <id|YYYY-MM-DD>` cuts a window around one memory, handoff or day,
+three days either side, and marks the events about it with `*`. `--since` and
+`--until` take days, `--days N` alone means the last N days (at most 3650), and
+`--around` cannot be combined with `--since` or `--until`. `--limit N` shows at
+most N events (default 30, at most 100) and `--cursor` continues after the last
+one. `--json` prints the events as JSON.
+
+```sh
+stashpad timeline
+```
+
+```text
+2026-12-30 09:30    saved  backup-copy  Backups use SQLite for the plant log.
+2026-12-30 09:30    saved  backup-v2 (replaces backup-v1)  Backups use SQLite for the plant log.
+2026-12-30 09:30    saved  backup-v1  Backups use plain CSV.
+2026-01-02    superseded  backup-v1 -> backup-v2  Backups use plain CSV.
+```
+
+A replacement taken from a memory's chain carries a day, not a time. See also
+[history](#history) for one memory's chain and [audit](#audit) for the raw log.
+
 ## Review memory proposals
 
 Use the [temporary store above](#try-the-examples). These examples follow two
@@ -437,9 +495,10 @@ See also [snapshot](#snapshot) and [the update guide](UPDATING.md).
 ## Save and change memories
 
 These commands write to the store. `save`, `decide` and `confirm` can be run
-by a person or an agent; `pin`, `unpin`, `anchor` and `unanchor` are for a
-person only. In the output below `<store>` stands for the temporary store of
-the [setup](#try-the-examples) above (the command prints its full path).
+by a person or an agent; `pin`, `unpin`, `anchor`, `unanchor`, `link` and
+`unlink` are for a person only. In the output below `<store>` stands for the
+temporary store of the [setup](#try-the-examples) above (the command prints its
+full path).
 
 ### `save`
 
@@ -624,6 +683,80 @@ No memory is anchored to files. Add one with: stashpad anchor <id> <path>
 
 See also [anchor](#anchor) and [unanchor](#unanchor).
 
+### `link`
+
+Link two memories with a word that says how they relate. This writes the link
+to `links.json` in the store and is for a person only. Give the memory the link
+starts from first.
+
+The type is one lowercase word with digits or hyphens, at most 30 characters,
+and defaults to `relates-to`. `mentions` is not a type you can give: it is what
+a `[[other-id]]` in a memory's text is called. A memory cannot be linked to
+itself, and a store holds at most 5000 links, at most 50 for one memory.
+
+```sh
+stashpad link backup-v2 backup-copy
+```
+
+```text
+Linked backup-v2 --relates-to--> backup-copy (1 stored link(s)).
+```
+
+`--type <word>` gives the link its own word, and the reply names it:
+`Linked backup-v2 --replaces--> backup-copy (1 stored link(s)).` Linking the
+same pair again with the same type changes nothing and says so.
+
+See also [unlink](#unlink), [links](#links) and [duplicates](#duplicates) for
+pairs worth a look.
+
+### `unlink`
+
+Remove the stored links between two memories. Give `--type` to remove just that
+one; without it every stored link between the two goes. This writes to the
+store and is for a person only. A `[[other-id]]` in a memory's text is a
+mention, not a stored link, and is not removed here.
+
+```sh
+stashpad unlink backup-v2 backup-copy
+```
+
+```text
+Removed 1 link(s) between backup-v2 and backup-copy (0 left).
+```
+
+See also [link](#link) and [links](#links).
+
+### `links`
+
+Every stored link, one per line as `from --type--> to`, or the memories around
+one memory. Read-only; a person or an agent can run it.
+
+```sh
+stashpad links
+```
+
+```text
+backup-v2  --relates-to-->  backup-copy
+```
+
+Give an id to add the memories around it, nearest first, with the step and the
+link that leads there. `--depth N` sets how many steps to follow (0 to 3,
+default 1). `--json` prints the links and the neighbours as JSON.
+
+```sh
+stashpad links backup-v2
+```
+
+```text
+backup-v2  --relates-to-->  backup-copy
+# linked memories (nearest first):
+  backup-copy  decision  step 1, relates-to: backup-v2 -> backup-copy  Backups use SQLite for the plant log.
+```
+
+With no links at all: `No links yet. Link two memories with: stashpad link <from-id> <to-id> [--type depends-on]`.
+With an id that has none: `backup-v1 has no links. Link it with: stashpad link backup-v1 <other-id>, or write [[other-id]] in a memory's text.`
+
+See also [link](#link) and [get](#get) with `--depth`.
 
 ## Handoffs between sessions
 
@@ -722,7 +855,8 @@ See also [handover](#handover) for a note that goes through review and
 ## Store safety
 
 These commands move memories into and out of the store, end duplicate
-memories, and seal the whole store at rest. Use the [temporary store
+memories, seal the whole store at rest, and check that a store shared through
+git merges cleanly. Use the [temporary store
 above](#try-the-examples). Paths below use `<store>` for `STASHPAD_DIR`, so the
 examples do not depend on where the store lives. `merge` is a person-only
 command; the rest can run from a person or an agent, except `decrypt` and the
@@ -869,7 +1003,7 @@ stashpad contract
 ```
 
 ```text
-Stashpad 0.9.1, store format 1
+Stashpad 0.9.2, store format 1
 stashpad_search(as_of, cursor, explain, kind, limit, max_chars, query, solved)  required: query
 stashpad_context(files, max_chars, task)  required: task
 stashpad_get(depth, id, ids, verify)  required:
@@ -886,6 +1020,88 @@ hash <sha256 of the contract>
 The version and hash change as the tool set changes, so the exact values in
 your output will differ. `--json` gives the same data in a machine-readable
 form.
+
+### `sync-check`
+
+Check whether a store shared through git is ready: the union merge for the logs
+in `.gitattributes`, the files that should stay out of git in `.gitignore`,
+merge conflict markers, and one id standing for two different memories. A
+person or an agent can run it. It only reads, except `--fix`, which adds the
+missing lines to `.gitattributes` and `.gitignore`, and `--author on|off`,
+which records who made each change in the audit log (the name from git config,
+never the e-mail). It exits 1 when a merge left damage, which is what a CI job
+wants. `--json` prints the checks as JSON.
+
+```sh
+stashpad sync-check --fix
+```
+
+```text
+Store: <store>
+FIXED .gitattributes: *.jsonl merge=union
+FIXED .gitignore: .stashpad.lock
+FIXED .gitignore: *.tmp
+OK    git: the store is inside the git project <project>
+OK    merge driver: .gitattributes has "*.jsonl merge=union"
+OK    ignored files: .gitignore keeps .stashpad.lock and *.tmp out of git
+OK    conflict markers: no file holds merge conflict markers
+OK    same id: no id stands for two different memories
+OK    audit author: off (optional: "stashpad sync-check --author on")
+```
+
+Every run ends with a short list of rules for sharing a store through git,
+which [TEAM.md](TEAM.md) explains. See also [doctor](#doctor), which runs the
+conflict-marker and same-id checks too.
+
+## Check memories against the code
+
+`stashpad verify` holds every current memory against the project as it is now
+and against the other memories. Each one gets a verdict, the evidence for it
+and a trust score. Fixed rules, local reads, no model and no network: the same
+store and the same files always give the same answer. Nothing is rewritten,
+unless `--propose` puts the fixes in the review queue. [VERIFY.md](VERIFY.md)
+has the verdicts and the checks in full.
+
+### `verify`
+
+Check memories against the code and against each other. Each memory gets one of
+`confirmed`, `drifted`, `broken`, `contradicted` or `unchecked`, the evidence
+for that verdict and a trust score out of 100. A person or an agent can run it.
+The example runs in a project whose `package.json` has a `test` script and no
+`lint` script, so the second memory is broken.
+
+```sh
+stashpad save plant-tests --kind fact --source-type user --source-ref demo --text "Tests run with npm test."
+stashpad save plant-lint --kind fact --source-type user --source-ref demo --text "Tests run with npm run lint before every commit."
+stashpad verify
+```
+
+```text
+Verified 2 memories against <project>: 1 confirmed, 1 broken.
+broken        plant-lint  (fact, trust 35/100)
+    broken        `npm run lint`: package.json has no script "lint" (it has: test)
+    fix: end it (stashpad forget plant-lint --reason "..."), or save what is true now with --supersedes plant-lint
+Put the fixes in the review queue with: stashpad verify --propose (a person accepts or rejects each one)
+```
+
+The memories that hold, or say nothing to check, are counted and not listed;
+`stashpad verify <id>` lists the one you name, whatever its verdict. `--changed`
+checks only the memories about the files git says changed, and `--since
+<revision>` those changed since a branch, tag or commit. `--only` takes verdicts
+from `confirmed`, `drifted`, `broken`, `contradicted`, `unchecked`. `--limit N`
+bounds how many are listed (default 50, at most 500) and `--cursor` continues
+after the last one. `--json` prints the verdicts, evidence and counts as JSON.
+
+`--propose` queues the fixes instead of only naming them, and says so:
+`Proposed for review: forget-plant-lint (ends plant-lint)`. A person accepts or
+rejects each one in [review](#review).
+
+`--strict` exits 1 when a memory is broken or contradicted, also one that
+`--only` left out; without it the command exits 0 and leaves the judgement to
+you. That is the form for a CI job or a git hook.
+
+See also [lint](#lint) for the memories worth a look and [VERIFY.md](VERIFY.md).
+
 ## Setup and health
 
 A person runs the setup and hook commands; the read-only health commands can be
@@ -977,18 +1193,30 @@ Most MCP clients (Claude Desktop, Cursor, Windsurf, Gemini CLI and others) take 
 Settings formats differ a little between clients; check yours if this does not load.
 ```
 
-`stashpad status-line` prints one line for an agent app's status bar: memories,
-waiting reviews and any open handoff. It reads the store and changes nothing.
+See also [status-line](#status-line), [brief](#brief), [where](#where) and
+[doctor](#doctor).
+
+### `status-line`
+
+Print one line for an agent app's status bar: the memory files in the store,
+how many wait for review, whether a handoff is open and whether the hooks are
+paused. It reads the store and changes nothing, and it never fails: with no
+store it prints `Stashpad · no store here`. An agent app calls it with its
+session JSON on stdin, as `setup claude-code --status-line` sets up; run by hand
+it uses the folder you are in.
 
 ```sh
 stashpad status-line
 ```
 
 ```text
-Stashpad · 2 memories
+Stashpad · 3 memories
 ```
 
-See also [brief](#brief), [where](#where) and [doctor](#doctor).
+The count is of memory files, so ended memories count too; [stats](#stats)
+counts current and ended ones apart. With one memory waiting for review the line
+reads `Stashpad · 2 memories · 1 to review`. See also [setup](#setup),
+[brief](#brief) and [hooks](#hooks).
 
 ### `where`
 
@@ -1026,7 +1254,7 @@ stashpad doctor
 ```
 
 ```text
-Stashpad 0.9.1, store: <store> (STASHPAD_DIR)
+Stashpad 0.9.2, store: <store> (STASHPAD_DIR)
 OK    node: Node v22.23.4
 OK    self-test: save, search and get work; 9 agent tools are served
 OK    store: <store> can be read and written
@@ -1059,24 +1287,29 @@ Stashpad brief: 1 current memories. Full text: stashpad get <id>, or search with
 </stashpad-data>
 ```
 
-`stashpad sync-agents [<file>]` writes that brief into `AGENTS.md` (or the file
-you name) between `<!-- stashpad:start -->` and `<!-- stashpad:end -->` markers,
-leaving the text outside the markers alone. It is meant for a person setting up
-a repository, and the file then holds copies of your memories: do not commit it
-if they are private.
+See also [sync-agents](#sync-agents), [shown](#shown) and [setup](#setup).
+
+### `sync-agents`
+
+Write the [brief](#brief) into `AGENTS.md`, or into the file you name, between
+`<!-- stashpad:start -->` and `<!-- stashpad:end -->`. Other text in the file is
+kept, and running it again replaces only that block. It is meant for a person
+setting up a repository, and the file then holds copies of your memories: do not
+commit it if they are private.
 
 ```sh
-stashpad sync-agents <store>/AGENTS.md
+stashpad sync-agents
 ```
 
 ```text
-created the Stashpad block in <store>/AGENTS.md (1 of 1 memories).
+created the Stashpad block in AGENTS.md (2 of 2 memories).
 Note: that file now holds copies of your memories. Do not commit it if they are private.
 ```
 
-Running it again replaces only the block between the markers and reports
-`updated the Stashpad block in <store>/AGENTS.md (1 of 1 memories).`. See also
-[shown](#shown) and [setup](#setup).
+The first word of the reply is `created` for a new file, `added` when the file
+already had other text, and `updated` on later runs. The numbers are the
+memories the brief shows out of the current ones. See also [brief](#brief) and
+[setup](#setup).
 
 ### `shown`
 

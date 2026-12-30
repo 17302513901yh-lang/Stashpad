@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.2
+
+- **Ten more kinds of secrets are refused, and masked in a handoff:** tokens of DigitalOcean, Netlify, Supabase and Databricks, thanks to @Emmacapella (#210, #303); of HashiCorp Vault, Terraform and Doppler, thanks to @techkayacodes (#218, #305); and temporary AWS keys, Google client secrets and age keys, thanks to @17302513901yh-lang (#221, #302).
+- **[Learn Stashpad in ten minutes](docs/TUTORIAL.md):** a walkthrough with a made-up project, in a throwaway folder. Thanks to @FLYING-SNUFALUF! (#51, #306)
+- **Every command is in the [command reference](docs/COMMANDS.md),** with its real output, and a test keeps it that way. Thanks to @NirbhaySirsikar! (#49, #304)
+- **The quick start in Brazilian Portuguese,** thanks to @MarcoBraanco (#249, #307), and the Turkish one follows 0.9, thanks to @brawlokan12-maker (#277, #301).
+- **More tests for a folder without git, a detached head and a missing author.** Thanks to @sar-kaar! (#280, #308)
+- **The secret scan is quicker** on long text with many beginnings of a JWT.
+
 ## 0.9.1
 
 - **`stashpad list --limit N`** shows at most N memories and says how many there are in all. The option was accepted before, but did nothing. Thanks to @AryanPatel03! (#257, #284)

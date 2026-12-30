@@ -15,7 +15,7 @@ An agent forgets. It forgets after compaction, in the next session, and when you
 
 **New in 0.9.0: one memory for every agent on your computer.** `stashpad connect` puts it in the agent apps you have, `stashpad sessions` finds what was said in another app, your global rules reach every client, and search can also compare meaning with a model on your own computer. See the [changelog](CHANGELOG.md).
 
-Quick start in other languages: [Bahasa Indonesia](docs/README.id.md) · [简体中文](docs/README.zh-CN.md) · [Español](docs/README.es.md) · [Deutsch](docs/README.de.md) · [Türkçe](docs/README.tr.md) · [Français](docs/README.fr.md) · [Čeština](docs/README.cs.md).
+Quick start in other languages: [Bahasa Indonesia](docs/README.id.md) · [简体中文](docs/README.zh-CN.md) · [Español](docs/README.es.md) · [Deutsch](docs/README.de.md) · [Türkçe](docs/README.tr.md) · [Français](docs/README.fr.md) · [Čeština](docs/README.cs.md) · [Português](docs/README.pt-BR.md).
 
 ## Quickstart
 
@@ -28,6 +28,8 @@ stashpad connect --yes          # adds it, keeps a copy of each file, and checks
 You should see `The server answered with 11 tools.` Restart your agent app and ask: *"What do you remember about this project?"*
 
 It knows 24 apps ([the list](docs/ANY-AGENT.md#connect-every-app-at-once)), and `stashpad connect --undo --yes` takes it out again. If something does not work, `stashpad doctor --client` starts the server the way an app does and says what to fix.
+
+Try the [ten-minute Tasklet tutorial](docs/TUTORIAL.md) for a walkthrough with a fictional project.
 
 <details>
 <summary><b>Claude Code plugin</b> (adds the hooks: memory at session start, after compaction, per prompt and per file)</summary>

@@ -122,6 +122,8 @@ test("the linear patterns still find the same secrets", () => {
   assert.ok(found("my-app-token: abcdef123456").includes("password, secret, token or key assignment"));
   assert.ok(found("mysql -h db.example -u root -phunter22").includes("password on a command line"));
   assert.ok(found("curl -s -u admin:hunter22 https://example.test").includes("password on a command line"));
+  // Also right after another word that starts like one.
+  assert.equal(redactSecrets("eyJaaaaaaaa-eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.abc-DEF_123").text, "eyJaaaaaaaa-[REDACTED]");
   assert.deepEqual(found("the password policy is described in the handbook"), []);
   // The name in front of the value stays readable when a handoff is redacted.
   assert.equal(redactSecrets("export DB_PASSWORD=hunter2hunter2 now").text, "export DB_PASSWORD=[REDACTED] now");

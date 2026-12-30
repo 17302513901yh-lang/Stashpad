@@ -52,6 +52,14 @@ const SECRET_PATTERNS = [
   { name: "npm token", pattern: /\bnpm_[A-Za-z0-9]{36}\b/ },
   { name: "Hugging Face token", pattern: /\bhf_[A-Za-z0-9]{30,}/ },
   { name: "age secret key", pattern: /\bAGE-SECRET-KEY-1[0-9A-Z]{58}\b/ },
+  { name: "DigitalOcean token", pattern: /\bdop_v1_[a-f0-9]{64}\b/ },
+  { name: "Netlify token", pattern: /\bnfp_[A-Za-z0-9_]{36}\b/ },
+  { name: "Supabase access token", pattern: /\bsbp_(?:oauth_)?[a-f0-9]{40}\b/ },
+  // Databricks tokens may end in a rotation digit ("-2"); a longer suffix is a look-alike, not a token.
+  { name: "Databricks token", pattern: /\bdapi[a-f0-9]{32}(?:-\d)?(?![A-Za-z0-9-])/ },
+  { name: "HashiCorp Vault token", pattern: /\bhvs\.[A-Za-z0-9_-]{24,}/ },
+  { name: "Terraform API token", pattern: /\b[A-Za-z0-9]{14}\.atlasv1\.[A-Za-z0-9_-]{60,}/ },
+  { name: "Doppler personal token", pattern: /\bdp\.pt\.[A-Za-z0-9]{40,}\b/ },
   { name: "SendGrid API key", pattern: /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/ },
   { name: "AWS access key", pattern: /\bAKIA[0-9A-Z]{16}\b/ },
   { name: "AWS temporary access key", pattern: /\bASIA[0-9A-Z]{16}\b/ },
@@ -59,7 +67,8 @@ const SECRET_PATTERNS = [
   { name: "Slack token", pattern: /\bxox[abprs]-[A-Za-z0-9-]{10,}/ },
   { name: "Slack webhook URL", pattern: /\bhttps:\/\/hooks\.slack\.com\/services\/T[A-Z0-9]+\/B[A-Z0-9]+\/[A-Za-z0-9]{16,}/ },
   { name: "Discord webhook URL", pattern: /\bhttps:\/\/(?:canary\.|ptb\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[A-Za-z0-9_-]{30,}/ },
-  { name: "JWT", pattern: /\beyJ[A-Za-z0-9_-]{8,2048}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}/ },
+  // The first part stops where another "-eyJ" begins: that one is tried by itself, so a long row of starts stays quick.
+  { name: "JWT", pattern: /\beyJ(?:[A-Za-z0-9_]|-(?!eyJ)){8,2048}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}/ },
   { name: "Bearer token", pattern: /(?<keep>\bBearer\s+)[A-Za-z0-9._~+/=-]{16,}/i },
   {
     name: "connection string with a password",

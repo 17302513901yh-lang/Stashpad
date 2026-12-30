@@ -62,6 +62,35 @@ test("temporary AWS keys, Google client secrets and age keys are refused in a se
   }
 });
 
+test("Vault, Terraform and Doppler tokens are refused in a sentence and masked in a handoff", () => {
+  const samples = {
+    "HashiCorp Vault token": fake("hvs.", "Ab12Cd34Ef56Gh78Ij90KlMn"),
+    "Terraform API token": fake("Ab12Cd34Ef56Gh", ".atlasv1.", "Ab12Cd34Ef56Gh78Ij90KlMnOpQrStUvWxYz0123456789AbCdEfGhIjKlMnOpQrStUv"),
+    "Doppler personal token": fake("dp.pt.", "Ab12Cd34Ef56Gh78Ij90KlMnOpQrStUvWxYz0123"),
+  };
+  for (const [name, sample] of Object.entries(samples)) {
+    assert.ok(findSecrets(`note: ${sample} here`).includes(name), `${name}: ${findSecrets(sample)}`);
+    const masked = redactSecrets(`Deploy using ${sample} today`);
+    assert.equal(masked.text, "Deploy using [REDACTED] today", name);
+    assert.equal(masked.count, 1, name);
+    assert.deepEqual(findSecrets(masked.text), [], name);
+  }
+  // A token may end in "-": nothing of it may stay behind.
+  for (const sample of [fake("hvs.", "Ab12Cd34Ef56Gh78Ij90KlM", "-"), fake("Ab12Cd34Ef56Gh", ".atlasv1.", "Ab12Cd34Ef".repeat(6), "-")]) {
+    assert.equal(redactSecrets(`Deploy using ${sample} today`).text, "Deploy using [REDACTED] today");
+  }
+  for (const near of [
+    fake("hvs.", "shortToken123"),
+    fake("myhvs.", "Ab12Cd34Ef56Gh78Ij90KlMn"),
+    fake("short", ".atlasv1.", "Ab12Cd34Ef56Gh78Ij90KlMnOpQrStUvWxYz0123456789AbCdEfGhIjKlMnOpQrStUv"),
+    fake("Ab12Cd34Ef56Gh", ".atlasv1.", "tooShortSuffix12345"),
+    fake("dp.pt.", "tooShort1234567890"),
+    fake("mydp.pt.", "Ab12Cd34Ef56Gh78Ij90KlMnOpQrStUvWxYz0123"),
+  ]) {
+    assert.deepEqual(findSecrets(`note: ${near} here`), [], near);
+  }
+});
+
 test("ordinary text about passwords, ports and placeholders is not flagged", () => {
   for (const plain of [
     "The password is required on the sign-up form.",
@@ -159,4 +188,39 @@ test("the automatic handoff masks a secret and keeps the request", () => {
   assert.equal(r.text, "DB_PASSWORD=[REDACTED] and Bearer [REDACTED]");
   assert.equal(r.count, 2);
   assert.deepEqual(findSecrets(r.text), [], "a masked text passes the check");
+});
+
+test("cloud tokens from DigitalOcean, Netlify, Supabase and Databricks are refused and masked", () => {
+  const hex = "0123456789abcdef";
+  const samples = {
+    "DigitalOcean token": fake("dop_v1_", hex.repeat(4)),
+    "Netlify token": fake("nfp_", AZ, "0123456789"),
+    "Supabase access token": fake("sbp_", hex.repeat(2), "01234567"),
+    "Databricks token": fake("dapi", hex.repeat(2)),
+  };
+  for (const [name, sample] of Object.entries(samples)) {
+    assert.ok(findSecrets(`note: ${sample} here`).includes(name), `${name}: ${findSecrets(sample)}`);
+    const masked = redactSecrets(`Call it with ${sample} today`);
+    assert.equal(masked.text, "Call it with [REDACTED] today", name);
+    assert.equal(masked.count, 1, name);
+    assert.deepEqual(findSecrets(masked.text), [], name);
+  }
+  assert.ok(findSecrets(fake("sbp_oauth_", hex.repeat(2), "01234567")).includes("Supabase access token"));
+  assert.ok(findSecrets(fake("dapi", hex.repeat(2), "-2")).includes("Databricks token"));
+  for (const near of [
+    fake("dop_v1_", hex.repeat(4).slice(0, 63)),
+    fake("dop_v1_", hex.repeat(4), "0"),
+    fake("dop_v1_", "0123456789ABCDEF".repeat(4)),
+    fake("nfp_", AZ, "012345678"),
+    fake("nfp_", AZ, "01234567890"),
+    fake("nfp_", AZ, "01234567", "-", "89"),
+    fake("sbp_", hex.repeat(2), "0123456"),
+    fake("sbp_", "0123456789ABCDEF".repeat(2), "01234567"),
+    fake("sbp_oauth_", hex.repeat(2), "0123456"),
+    fake("dapi", hex.repeat(2).slice(0, 31)),
+    fake("dapi", "0123456789ABCDEF".repeat(2)),
+    fake("dapi", hex.repeat(2), "-22"),
+  ]) {
+    assert.deepEqual(findSecrets(`note: ${near} here`), [], near);
+  }
 });
