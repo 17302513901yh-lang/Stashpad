@@ -62,6 +62,31 @@ test("temporary AWS keys, Google client secrets and age keys are refused in a se
   }
 });
 
+test("Vault, Terraform and Doppler tokens are refused in a sentence and masked in a handoff", () => {
+  const samples = {
+    "HashiCorp Vault token": fake("hvs.", "Ab12Cd34Ef56Gh78Ij90KlMn"),
+    "Terraform API token": fake("Ab12Cd34Ef56Gh", ".atlasv1.", "Ab12Cd34Ef56Gh78Ij90KlMnOpQrStUvWxYz0123456789AbCdEfGhIjKlMnOpQrStUv"),
+    "Doppler personal token": fake("dp.pt.", "Ab12Cd34Ef56Gh78Ij90KlMnOpQrStUvWxYz0123"),
+  };
+  for (const [name, sample] of Object.entries(samples)) {
+    assert.ok(findSecrets(`note: ${sample} here`).includes(name), `${name}: ${findSecrets(sample)}`);
+    const masked = redactSecrets(`Deploy using ${sample} today`);
+    assert.equal(masked.text, "Deploy using [REDACTED] today", name);
+    assert.equal(masked.count, 1, name);
+    assert.deepEqual(findSecrets(masked.text), [], name);
+  }
+  for (const near of [
+    fake("hvs.", "shortToken123"),
+    fake("myhvs.", "Ab12Cd34Ef56Gh78Ij90KlMn"),
+    fake("short", ".atlasv1.", "Ab12Cd34Ef56Gh78Ij90KlMnOpQrStUvWxYz0123456789AbCdEfGhIjKlMnOpQrStUv"),
+    fake("Ab12Cd34Ef56Gh", ".atlasv1.", "tooShortSuffix12345"),
+    fake("dp.pt.", "tooShort1234567890"),
+    fake("mydp.pt.", "Ab12Cd34Ef56Gh78Ij90KlMnOpQrStUvWxYz0123"),
+  ]) {
+    assert.deepEqual(findSecrets(`note: ${near} here`), [], near);
+  }
+});
+
 test("ordinary text about passwords, ports and placeholders is not flagged", () => {
   for (const plain of [
     "The password is required on the sign-up form.",
