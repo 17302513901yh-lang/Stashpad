@@ -67,7 +67,8 @@ const SECRET_PATTERNS = [
   { name: "Slack token", pattern: /\bxox[abprs]-[A-Za-z0-9-]{10,}/ },
   { name: "Slack webhook URL", pattern: /\bhttps:\/\/hooks\.slack\.com\/services\/T[A-Z0-9]+\/B[A-Z0-9]+\/[A-Za-z0-9]{16,}/ },
   { name: "Discord webhook URL", pattern: /\bhttps:\/\/(?:canary\.|ptb\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[A-Za-z0-9_-]{30,}/ },
-  { name: "JWT", pattern: /\beyJ[A-Za-z0-9_-]{8,2048}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}/ },
+  // The first part stops where another "-eyJ" begins: that one is tried by itself, so a long row of starts stays quick.
+  { name: "JWT", pattern: /\beyJ(?:[A-Za-z0-9_]|-(?!eyJ)){8,2048}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}/ },
   { name: "Bearer token", pattern: /(?<keep>\bBearer\s+)[A-Za-z0-9._~+/=-]{16,}/i },
   {
     name: "connection string with a password",

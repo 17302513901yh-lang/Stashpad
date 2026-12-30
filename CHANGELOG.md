@@ -7,6 +7,7 @@
 - **Every command is in the [command reference](docs/COMMANDS.md),** with its real output, and a test keeps it that way. Thanks to @NirbhaySirsikar! (#49, #304)
 - **The quick start in Brazilian Portuguese,** thanks to @MarcoBraanco (#249, #307), and the Turkish one follows 0.9, thanks to @brawlokan12-maker (#277, #301).
 - **More tests for a folder without git, a detached head and a missing author.** Thanks to @sar-kaar! (#280, #308)
+- **The secret scan is quicker** on long text with many beginnings of a JWT.
 
 ## 0.9.1
 
