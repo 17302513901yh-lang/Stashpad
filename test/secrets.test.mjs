@@ -62,6 +62,39 @@ test("temporary AWS keys, Google client secrets and age keys are refused in a se
   }
 });
 
+test("Shopify, Square, Twilio and Mailgun keys are refused in a sentence and masked in a handoff", () => {
+  // Made-up values built from parts; the lengths follow each provider's published format.
+  const samples = {
+    "Shopify access token": fake("shpat_", "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6"),
+    "Square access token": fake("sq0atp-", "Ab3dE6gH9jK2mN5pQ8sT1v"),
+    "Twilio API key": fake("SK", "0123456789abcdef0123456789abcdef"),
+    "Mailgun API key": fake("key-", "0123456789abcdef0123456789abcdef"),
+  };
+  for (const [name, sample] of Object.entries(samples)) {
+    assert.ok(findSecrets(`note: ${sample} here`).includes(name), `${name}: ${findSecrets(sample)}`);
+    const masked = redactSecrets(`Call it with ${sample} today`);
+    assert.equal(masked.text, "Call it with [REDACTED] today", name);
+    assert.equal(masked.count, 1, name);
+    assert.deepEqual(findSecrets(masked.text), [], name);
+  }
+  for (const near of [
+    fake("shpat_", "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5"),       // one character short
+    fake("shpat_", "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q"),     // one character too long
+    fake("shpat", "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6"),       // missing underscore
+    fake("sq0atp-", "Ab3dE6gH9jK2mN5pQ8sT1"),                // one character short
+    fake("sq0atp-", "Ab3dE6gH9jK2mN5pQ8sT1vW"),              // one character too long
+    fake("SQ0ATP-", "Ab3dE6gH9jK2mN5pQ8sT1v"),               // uppercase prefix
+    fake("SK", "0123456789abcdef0123456789abcde"),           // one character short
+    fake("sk", "0123456789abcdef0123456789abcdef"),          // lowercase prefix
+    "SK" + "g".repeat(32),                                   // non-hex body
+    fake("key-", "0123456789abcdef0123456789abcde"),         // one character short
+    fake("key-", "0123456789abcdef0123456789abcdef0"),       // one character too long
+    fake("KEY-", "0123456789abcdef0123456789abcdef"),        // uppercase prefix
+  ]) {
+    assert.deepEqual(findSecrets(`note: ${near} here`), [], near);
+  }
+});
+
 test("Vault, Terraform and Doppler tokens are refused in a sentence and masked in a handoff", () => {
   const samples = {
     "HashiCorp Vault token": fake("hvs.", "Ab12Cd34Ef56Gh78Ij90KlMn"),
