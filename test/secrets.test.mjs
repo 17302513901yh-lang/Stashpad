@@ -190,6 +190,40 @@ test("the automatic handoff masks a secret and keeps the request", () => {
   assert.deepEqual(findSecrets(r.text), [], "a masked text passes the check");
 });
 
+test("Groq, xAI, Replicate and Perplexity keys are refused in a sentence and masked in a handoff", () => {
+  // Made-up values built from parts; widths follow each provider's published key shape.
+  const body = () => "Ab3dE6gH9jK2mN5pQ8sT1vW4xZ7c".repeat(4);
+  const samples = {
+    "Groq API key": fake("gsk_", body().slice(0, 52)),
+    "xAI API key": fake("xai-", body().slice(0, 80)),
+    "Replicate API token": fake("r8_", body().slice(0, 37)),
+    "Perplexity API key": fake("pplx-", body().slice(0, 48)),
+  };
+  for (const [name, sample] of Object.entries(samples)) {
+    assert.ok(findSecrets(`note: ${sample} here`).includes(name), `${name}: ${findSecrets(sample)}`);
+    const masked = redactSecrets(`Call it with ${sample} today`);
+    assert.equal(masked.text, "Call it with [REDACTED] today", name);
+    assert.equal(masked.count, 1, name);
+    assert.deepEqual(findSecrets(masked.text), [], name);
+  }
+  for (const near of [
+    fake("gsk_", body().slice(0, 51)),
+    fake("gsk_", body().slice(0, 53)),
+    fake("GSK_", body().slice(0, 52)),
+    fake("xai-", body().slice(0, 79)),
+    fake("xai-", body().slice(0, 81)),
+    fake("XAI-", body().slice(0, 80)),
+    fake("r8_", body().slice(0, 36)),
+    fake("r8_", body().slice(0, 38)),
+    fake("R8_", body().slice(0, 37)),
+    fake("pplx-", body().slice(0, 47)),
+    fake("pplx-", body().slice(0, 49)),
+    fake("PPLX-", body().slice(0, 48)),
+  ]) {
+    assert.deepEqual(findSecrets(`note: ${near} here`), [], near);
+  }
+});
+
 test("cloud tokens from DigitalOcean, Netlify, Supabase and Databricks are refused and masked", () => {
   const hex = "0123456789abcdef";
   const samples = {
